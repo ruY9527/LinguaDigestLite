@@ -10,6 +10,8 @@ class FeedViewModel: ObservableObject {
     @Published var lastRefreshHadFailure: Bool = false
     @Published var refreshLogs: [RefreshLogEntry] = []
     @Published var refreshingFeedIds: Set<UUID> = []
+    /// P2-02: 每个源最近一条刷新日志的 O(1) 缓存，避免列表逐行查库。
+    @Published private(set) var latestLogByFeedId: [UUID: RefreshLogEntry] = [:]
 
     private let feedService = FeedService.shared
     private let databaseManager = DatabaseManager.shared
@@ -140,19 +142,20 @@ class FeedViewModel: ObservableObject {
     }
 
     /// 刷新所有活跃的RSS源（并发执行，最大并发数3）
-    func refreshAllFeeds() async {
+    /// P0-05: `force` bypasses the smart interval; only the feeds actually
+    /// scheduled for refresh are marked as "refreshing", so skipped feeds can
+    /// never spin forever.
+    func refreshAllFeeds(force: Bool = false) async {
         let activeFeeds = databaseManager.fetchActiveFeeds()
-        let activeIds = Set(activeFeeds.map(\.id))
+        let feedsToRefresh = force ? activeFeeds : activeFeeds.filter { shouldRefresh($0) }
+        let skippedCount = activeFeeds.count - feedsToRefresh.count
+        let refreshingIds = Set(feedsToRefresh.map(\.id))
 
         await MainActor.run {
-            refreshingFeedIds = activeIds
+            refreshingFeedIds = refreshingIds
             errorMessage = nil
             lastRefreshSummary = nil
         }
-
-        // Filter feeds that need refreshing (smart interval)
-        let feedsToRefresh = activeFeeds.filter { shouldRefresh($0) }
-        let skippedCount = activeFeeds.count - feedsToRefresh.count
 
         var totalAdded = 0
         var successCount = 0
@@ -211,19 +214,21 @@ class FeedViewModel: ObservableObject {
         let finalFailedNames = failedNames
 
         await MainActor.run {
+            // P0-05: guarantee no feed is left spinning, even on early exit.
+            refreshingFeedIds.removeAll()
             loadFeeds()
             loadRefreshLogs()
             lastRefreshHadFailure = finalFailureCount > 0
 
-            if finalFailureCount > 0 {
+            if feedsToRefresh.isEmpty && skippedCount > 0 {
+                lastRefreshSummary = L("refreshSummary.allUpToDate")
+            } else if finalFailureCount > 0 {
                 let failedPart = finalFailedNames.count <= 2
                     ? finalFailedNames.joined(separator: L("list.separator"))
                     : String(format: L("refreshSummary.failedNames"), finalFailedNames.prefix(2).joined(separator: L("list.separator")), finalFailedNames.count)
                 lastRefreshSummary = String(format: L("refreshSummary.partial"), finalSuccessCount, finalFailureCount, failedPart)
             } else if finalTotalAdded > 0 {
                 lastRefreshSummary = String(format: L("refreshSummary.allSuccess"), finalSuccessCount, finalTotalAdded)
-            } else if skippedCount > 0 {
-                lastRefreshSummary = String(format: L("refreshSummary.allSuccessNoNew"), finalSuccessCount)
             } else {
                 lastRefreshSummary = String(format: L("refreshSummary.allSuccessNoNew"), finalSuccessCount)
             }
@@ -247,28 +252,75 @@ class FeedViewModel: ObservableObject {
             errorMessage = nil
         }
 
+        // P0-05: force refresh so just-reset built-in feeds are actually
+        // re-fetched, and always clear the loading overlay via defer.
+        defer {
+            Task { @MainActor in
+                self.isLoading = false
+            }
+        }
+
         databaseManager.resetBuiltInFeeds()
-        await refreshAllFeeds()
+        await refreshAllFeeds(force: true)
     }
 
     /// 添加新的RSS源
+    /// P0-04: normalize + validate URL, dedupe against existing feeds, and
+    /// keep every @Published mutation on the MainActor.
     func addFeed(title: String, feedUrl: String, notes: String? = nil) async {
-        isLoading = true
-        errorMessage = nil
+        let normalizedURL = feedUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalizedURL.lowercased().hasPrefix("http://") ||
+              normalizedURL.lowercased().hasPrefix("https://"),
+              let parsedURL = URL(string: normalizedURL),
+              parsedURL.host != nil else {
+            await MainActor.run {
+                isLoading = false
+                errorMessage = L("error.invalidFeedUrl")
+            }
+            return
+        }
+
+        await MainActor.run {
+            isLoading = true
+            errorMessage = nil
+        }
+
+        // Dedupe by feedUrl before any network call
+        let alreadyExists = databaseManager.fetchAllFeeds().contains { $0.feedUrl == normalizedURL }
+        if alreadyExists {
+            await MainActor.run {
+                isLoading = false
+                errorMessage = L("error.feedAlreadyExists")
+            }
+            return
+        }
 
         do {
-            let fetchResult = try await feedService.parseFeed(from: feedUrl)
+            let fetchResult = try await feedService.parseFeed(from: normalizedURL)
+
+            let userTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedTitle: String
+            if !userTitle.isEmpty {
+                resolvedTitle = userTitle
+            } else if let parsedTitle = fetchResult.feed?.title,
+                      !parsedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                resolvedTitle = parsedTitle
+            } else {
+                resolvedTitle = parsedURL.host ?? normalizedURL
+            }
 
             let newFeed = Feed(
-                title: fetchResult.feed?.title ?? title,
-                link: fetchResult.feed?.link ?? "",
-                feedUrl: feedUrl,
+                title: resolvedTitle,
+                link: fetchResult.feed?.link ?? normalizedURL,
+                feedUrl: normalizedURL,
                 description: fetchResult.feed?.description,
                 notes: notes,
                 imageUrl: fetchResult.feed?.imageUrl,
                 etag: fetchResult.etag,
                 lastModified: fetchResult.lastModified
             )
+            newFeed.lastRefreshTime = Date()
+            newFeed.lastUpdated = Date()
 
             let savedFeed = databaseManager.addFeed(newFeed)
 
@@ -336,14 +388,22 @@ class FeedViewModel: ObservableObject {
         }
     }
 
-    /// 加载刷新日志
+    /// 加载刷新日志，并一次性构建每个源最近日志的字典缓存
     func loadRefreshLogs() {
         refreshLogs = databaseManager.fetchAllRefreshLogs()
+        var map: [UUID: RefreshLogEntry] = [:]
+        // refreshLogs 已按时间倒序，首次出现的 feedId 即为最近一条
+        for log in refreshLogs {
+            if map[log.feedId] == nil {
+                map[log.feedId] = log
+            }
+        }
+        latestLogByFeedId = map
     }
 
-    /// 获取指定源的最近一条刷新日志
+    /// P2-02: 从缓存读取指定源的最近一条刷新日志（O(1)，不查库）
     func latestRefreshLog(for feedId: UUID) -> RefreshLogEntry? {
-        databaseManager.latestRefreshLog(for: feedId)
+        latestLogByFeedId[feedId]
     }
 
     /// 指定源是否正在刷新

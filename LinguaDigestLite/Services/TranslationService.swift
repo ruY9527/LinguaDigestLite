@@ -56,59 +56,52 @@ class TranslationService: NSObject {
     
     // MARK: - 系统翻译
     
-    /// 使用系统翻译（iOS 15+）
-    /// 调用系统翻译应用进行翻译
+    /// P1-09: 严格百分号编码字符集。.urlQueryAllowed 不会编码 & + # =，
+    /// 句子含这些字符时第三方翻译 URL 会被截断；此处仅保留 RFC 3986 unreserved 字符。
+    private static let strictEncoding: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
+    /// 使用系统翻译
+    /// iOS 17.4+ 的原生 app 内翻译弹窗由 ReaderView 的 translationPresentation 处理；
+    /// 这里作为网页兜底入口，直接打开 Google 翻译（x-translate:// 在 iOS 上不可用，已移除）。
     func translateWithSystemApp(text: String) {
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedText.count >= 2 else { return }
-        
-        // 使用系统翻译 URL scheme
-        let encodedText = trimmedText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmedText
-        
-        // 方案1: 使用系统翻译应用
-        if let url = URL(string: "x-translate://?text=\(encodedText)&source=en&target=zh") {
-            if UIApplication.shared.canOpenURL(url) {
-                UIApplication.shared.open(url)
-                return
-            }
-        }
-        
-        // 方案2: 使用 Google 翻译作为备选
         openGoogleTranslate(text: trimmedText)
     }
     
     /// 打开 Google 翻译
+    /// P1-09: 用 URLComponents + URLQueryItem，让系统对 & + # = 等字符正确编码。
     func openGoogleTranslate(text: String) {
-        let encodedText = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
-        
-        // Google 翻译网页版
-        let googleTranslateURL = "https://translate.google.com/?sl=en&tl=zh-CN&text=\(encodedText)"
-        
-        if let url = URL(string: googleTranslateURL) {
-            UIApplication.shared.open(url)
-        }
+        guard var components = URLComponents(string: "https://translate.google.com/") else { return }
+        components.queryItems = [
+            URLQueryItem(name: "sl", value: "en"),
+            URLQueryItem(name: "tl", value: "zh-CN"),
+            URLQueryItem(name: "text", value: text)
+        ]
+        guard let url = components.url else { return }
+        UIApplication.shared.open(url)
     }
     
     /// 打开百度翻译（备选）
+    /// P1-09: hash 路径段使用严格百分号编码，避免 R&D / C++ / #1 / 100% 被截断。
     func openBaiduTranslate(text: String) {
-        let encodedText = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
-        
+        let encodedText = text.addingPercentEncoding(withAllowedCharacters: Self.strictEncoding) ?? text
         let baiduTranslateURL = "https://fanyi.baidu.com/#en/zh/\(encodedText)"
-        
-        if let url = URL(string: baiduTranslateURL) {
-            UIApplication.shared.open(url)
-        }
+        guard let url = URL(string: baiduTranslateURL) else { return }
+        UIApplication.shared.open(url)
     }
     
     /// 打开 DeepL 翻译（备选）
+    /// P1-09: hash 路径段使用严格百分号编码。
     func openDeepLTranslate(text: String) {
-        let encodedText = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
-        
+        let encodedText = text.addingPercentEncoding(withAllowedCharacters: Self.strictEncoding) ?? text
         let deepLURL = "https://www.deepl.com/translator#en/zh/\(encodedText)"
-        
-        if let url = URL(string: deepLURL) {
-            UIApplication.shared.open(url)
-        }
+        guard let url = URL(string: deepLURL) else { return }
+        UIApplication.shared.open(url)
     }
     
     /// 根据类型翻译

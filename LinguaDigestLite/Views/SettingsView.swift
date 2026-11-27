@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+import AVFoundation
 
 /// 设置视图
 struct SettingsView: View {
@@ -25,6 +26,8 @@ struct SettingsView: View {
     @State private var selectedImportMode: DictionaryImportMode = .enhance
     @State private var showingExportSheet: Bool = false
     @State private var showingClearConfirmation: Bool = false
+    // P2-01: 重置所有设置二次确认
+    @State private var showingResetConfirmation: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -71,10 +74,21 @@ struct SettingsView: View {
             .alert(L("alert.confirmClear"), isPresented: $showingClearConfirmation) {
                 Button(L("common.cancel"), role: .cancel) {}
                 Button(L("common.clear"), role: .destructive) {
-                    DictionaryService.shared.clearCustomEntries()
+                    // P1-08: 走 importService 以同步刷新 customEntryCount
+                    importService.clearCustomEntries()
                 }
             } message: {
                 Text(L("alert.clearCustomDictMsg"))
+            }
+            // P2-01: 重置所有设置二次确认，确认后同步取消已注册的每日提醒
+            .alert(L("alert.confirmReset"), isPresented: $showingResetConfirmation) {
+                Button(L("common.cancel"), role: .cancel) {}
+                Button(L("action.resetAll"), role: .destructive) {
+                    NotificationService.shared.cancelDailyReviewReminder()
+                    userSettings.resetToDefaults()
+                }
+            } message: {
+                Text(L("alert.confirmResetMsg"))
             }
         }
     }
@@ -172,7 +186,7 @@ struct SettingsView: View {
                 HStack {
                     Text(L("setting.voice"))
                     Spacer()
-                    Text(L("setting.americanEnglish"))
+                    Text(selectedVoiceDisplayName)
                         .foregroundColor(.secondary)
                 }
             }
@@ -344,7 +358,7 @@ struct SettingsView: View {
             HStack {
                 Text(L("setting.customEntries"))
                 Spacer()
-                Text(String(format: L("setting.entryCountSuffix"), DictionaryService.shared.getCustomEntryCount()))
+                Text(String(format: L("setting.entryCountSuffix"), importService.customEntryCount))
                     .foregroundColor(.secondary)
             }
 
@@ -374,7 +388,7 @@ struct SettingsView: View {
                     Text(L("action.exportCustomDict"))
                 }
             }
-            .disabled(DictionaryService.shared.getCustomEntryCount() == 0)
+            .disabled(importService.customEntryCount == 0)
 
             // 格式说明
             Button {
@@ -396,31 +410,36 @@ struct SettingsView: View {
                 }
                 .foregroundColor(.red)
             }
-            .disabled(DictionaryService.shared.getCustomEntryCount() == 0)
+            .disabled(importService.customEntryCount == 0)
 
             // 下载示例文件
             VStack(alignment: .leading, spacing: 12) {
                 Text(L("section.downloadSample"))
                     .font(.headline)
 
+                // P1-08: borderless 避免 Form 同一行多 Button 被误判为同一个可点击区域，
+                // 点击 JSON 时同时触发 CSV/TXT。
                 HStack(spacing: 16) {
                     Button {
                         downloadSampleFile(format: .json)
                     } label: {
                         Label("JSON", systemImage: "doc.text")
                     }
+                    .buttonStyle(.borderless)
 
                     Button {
                         downloadSampleFile(format: .csv)
                     } label: {
                         Label("CSV", systemImage: "doc.text")
                     }
+                    .buttonStyle(.borderless)
 
                     Button {
                         downloadSampleFile(format: .txt)
                     } label: {
                         Label("TXT", systemImage: "doc.text")
                     }
+                    .buttonStyle(.borderless)
                 }
             }
         }
@@ -429,16 +448,8 @@ struct SettingsView: View {
     /// 下载示例文件
     private func downloadSampleFile(format: DictionaryFileFormat) {
         if let fileURL = DictionaryImportService.shared.generateSampleDictionary(format: format) {
-            // 分享文件
-            let activityVC = UIActivityViewController(
-                activityItems: [fileURL],
-                applicationActivities: nil
-            )
-
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                let rootViewController = windowScene.windows.first?.rootViewController
-                rootViewController?.present(activityVC, animated: true)
-            }
+            // P1-08: 用最顶层控制器弹出，避免 Sheet 遮挡；iPad 自动配置 Popover
+            UIApplication.shared.presentShareSheet([fileURL])
         }
     }
 
@@ -448,7 +459,7 @@ struct SettingsView: View {
             HStack {
                 Text(L("setting.version"))
                 Spacer()
-                Text("1.0.0")
+                Text(appVersion)
                     .foregroundColor(.secondary)
             }
 
@@ -469,12 +480,17 @@ struct SettingsView: View {
             }
 
             Button {
-                userSettings.resetToDefaults()
+                showingResetConfirmation = true
             } label: {
                 Text(L("action.resetAll"))
                     .foregroundColor(.red)
             }
         }
+    }
+
+    /// P2-04: 从 Bundle 动态读取版本号
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 
     /// 字体显示名称
@@ -483,6 +499,15 @@ struct SettingsView: View {
             return ReadingSettings.standardFonts.first { $0.value == fontName }?.key ?? L("custom.font")
         }
         return L("default.font")
+    }
+
+    /// 当前选择发音人的展示名称（动态跟随设置，不再写死“美式英语”）
+    private var selectedVoiceDisplayName: String {
+        if let identifier = userSettings.readingSettings.voiceIdentifier,
+           let voice = AVSpeechSynthesisVoice(identifier: identifier) {
+            return SpeechService.voiceDisplayName(voice)
+        }
+        return L("setting.americanEnglish")
     }
 
     /// 朗读速度描述

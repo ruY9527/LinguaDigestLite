@@ -89,6 +89,8 @@ class DictionaryImportService: NSObject, ObservableObject {
     @Published var isImporting: Bool = false
     @Published var importProgress: Double = 0.0
     @Published var importStatus: String = ""
+    /// P1-08: 自定义词条数量，供设置页实时显示；在任何增删改后同步刷新
+    @Published var customEntryCount: Int = 0
     
     private let dictionaryService = DictionaryService.shared
     
@@ -173,6 +175,8 @@ class DictionaryImportService: NSObject, ObservableObject {
     
     private override init() {
         super.init()
+        // P1-08: 初始化即同步自定义词条计数
+        self.customEntryCount = dictionaryService.getCustomEntryCount()
     }
     
     // MARK: - 文件导入
@@ -186,7 +190,7 @@ class DictionaryImportService: NSObject, ObservableObject {
         DispatchQueue.main.async {
             self.isImporting = true
             self.importProgress = 0.0
-            self.importStatus = "正在读取文件..."
+            self.importStatus = L("import.status.reading")
         }
         
         DispatchQueue.global(qos: .userInitiated).async {
@@ -196,6 +200,8 @@ class DictionaryImportService: NSObject, ObservableObject {
                 self.isImporting = false
                 self.importProgress = 1.0
                 self.importStatus = result.summary
+                // P1-08: 导入完成后刷新自定义词条计数
+                self.customEntryCount = self.dictionaryService.getCustomEntryCount()
                 completion(result)
             }
         }
@@ -215,10 +221,15 @@ class DictionaryImportService: NSObject, ObservableObject {
                 importedEntries: 0,
                 skippedEntries: 0,
                 updatedEntries: 0,
-                errors: ["无法读取文件内容"],
+                errors: [L("import.error.readFile")],
                 warnings: []
             )
         }
+        
+        // P1-08: 统一换行符，避免 \r\n / \r 导致末列带 \r
+        let normalizedContent = content
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
         
         // 解析词条
         var entries: [ImportDictionaryEntry] = []
@@ -226,11 +237,11 @@ class DictionaryImportService: NSObject, ObservableObject {
         
         switch format {
         case .json:
-            entries = parseJSON(content: content, errors: &parseErrors)
+            entries = parseJSON(content: normalizedContent, errors: &parseErrors)
         case .csv:
-            entries = parseCSV(content: content, errors: &parseErrors)
+            entries = parseCSV(content: normalizedContent, errors: &parseErrors)
         case .txt:
-            entries = parseTXT(content: content, errors: &parseErrors)
+            entries = parseTXT(content: normalizedContent, errors: &parseErrors)
         }
         
         if entries.isEmpty {
@@ -240,7 +251,7 @@ class DictionaryImportService: NSObject, ObservableObject {
                 importedEntries: 0,
                 skippedEntries: 0,
                 updatedEntries: 0,
-                errors: parseErrors.isEmpty ? ["文件中没有有效词条"] : parseErrors,
+                errors: parseErrors.isEmpty ? [L("import.error.noValidEntries")] : parseErrors,
                 warnings: []
             )
         }
@@ -267,7 +278,7 @@ class DictionaryImportService: NSObject, ObservableObject {
     /// 解析 JSON 格式
     private func parseJSON(content: String, errors: inout [String]) -> [ImportDictionaryEntry] {
         guard let data = content.data(using: .utf8) else {
-            errors.append("无法转换 JSON 数据")
+            errors.append(L("import.error.jsonConvert"))
             return []
         }
         
@@ -283,7 +294,7 @@ class DictionaryImportService: NSObject, ObservableObject {
                     return [singleEntry]
                 }
             } catch {
-                errors.append("JSON 解析失败：\(error.localizedDescription)")
+                errors.append(String(format: L("import.error.jsonParse"), error.localizedDescription))
             }
             return []
         }
@@ -295,7 +306,7 @@ class DictionaryImportService: NSObject, ObservableObject {
         let lines = content.split(separator: "\n", omittingEmptySubsequences: true)
         
         guard lines.count > 0 else {
-            errors.append("CSV 文件为空")
+            errors.append(L("import.error.csvEmpty"))
             return []
         }
         
@@ -312,7 +323,7 @@ class DictionaryImportService: NSObject, ObservableObject {
         let requiredFields = ["word", "definition"]
         for field in requiredFields {
             if headerMap[field] == nil {
-                errors.append("CSV 缺少必要字段：\(field)")
+                errors.append(String(format: L("import.error.csvMissingField"), field))
                 return []
             }
         }
@@ -368,62 +379,95 @@ class DictionaryImportService: NSObject, ObservableObject {
         return entries
     }
     
-    /// 解析 CSV 行（处理引号内的逗号）
+    /// 解析 CSV 行（处理引号内的逗号与 RFC 4180 转义双引号 "" -> "）
     private func parseCSVLine(_ line: String) -> [String] {
         var values: [String] = []
         var currentValue = ""
         var inQuotes = false
+        let chars = Array(line)
+        var i = 0
         
-        for char in line {
+        while i < chars.count {
+            let char = chars[i]
             if char == "\"" {
-                inQuotes = !inQuotes
+                if inQuotes, i + 1 < chars.count, chars[i + 1] == "\"" {
+                    // RFC 4180: 引号内成对的 "" 表示一个字面 "
+                    currentValue.append("\"")
+                    i += 1 // 跳过第二个引号
+                } else {
+                    inQuotes.toggle()
+                }
             } else if char == "," && !inQuotes {
                 values.append(currentValue)
                 currentValue = ""
             } else {
                 currentValue.append(char)
             }
+            i += 1
         }
         
         values.append(currentValue)
         return values
     }
     
-    /// 解析 TXT 格式（简单管道分隔）
+    /// P1-08: CSV 导出转义——字段内含 " 时按 RFC 4180 转成 ""
+    private func escapeCSV(_ value: String) -> String {
+        return value.replacingOccurrences(of: "\"", with: "\"\"")
+    }
+    
+    /// 解析 TXT 格式（管道分隔）
+    /// P1-08: 按列数明确区分格式，杜绝把 definition 同时塞进 phonetic：
+    ///   2 列: word | definition
+    ///   3 列: word | phonetic | definition
+    ///   4 列: word | phonetic | pos | definition
+    ///   5+列: word | phonetic | pos | definition | example
     private func parseTXT(content: String, errors: inout [String]) -> [ImportDictionaryEntry] {
         var entries: [ImportDictionaryEntry] = []
         let lines = content.split(separator: "\n", omittingEmptySubsequences: true)
         
         for line in lines {
-            let parts = String(line).split(separator: "|")
+            let parts = String(line)
+                .split(separator: "|", omittingEmptySubsequences: false)
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
             
-            guard parts.count >= 2 else {
-                continue
+            guard parts.count >= 2 else { continue }
+            
+            let word = parts[0]
+            let definition: String
+            var phonetic: String? = nil
+            var pos: String? = nil
+            var example: String? = nil
+            
+            switch parts.count {
+            case 2:
+                // word | definition
+                definition = parts[1]
+            case 3:
+                // word | phonetic | definition
+                phonetic = parts[1].isEmpty ? nil : parts[1]
+                definition = parts[2]
+            case 4:
+                // word | phonetic | pos | definition
+                phonetic = parts[1].isEmpty ? nil : parts[1]
+                pos = parts[2].isEmpty ? nil : parts[2]
+                definition = parts[3]
+            default:
+                // 5+ 列: word | phonetic | pos | definition | example
+                phonetic = parts[1].isEmpty ? nil : parts[1]
+                pos = parts[2].isEmpty ? nil : parts[2]
+                definition = parts[3]
+                example = parts[4].isEmpty ? nil : parts[4]
             }
             
-            let word = String(parts[0]).trimmingCharacters(in: .whitespaces)
-            let definition = String(parts[parts.count >= 4 ? 3 : 1]).trimmingCharacters(in: .whitespaces)
+            guard !word.isEmpty, !definition.isEmpty else { continue }
             
-            if word.isEmpty || definition.isEmpty {
-                continue
-            }
-            
-            var entry = ImportDictionaryEntry(word: word, definition: definition)
-            
-            // 解析其他字段
-            if parts.count >= 2 {
-                entry.phonetic = String(parts[1]).trimmingCharacters(in: .whitespaces)
-            }
-            
-            if parts.count >= 3 {
-                entry.partOfSpeech = String(parts[2]).trimmingCharacters(in: .whitespaces)
-            }
-            
-            if parts.count >= 5 {
-                entry.example = String(parts[4]).trimmingCharacters(in: .whitespaces)
-            }
-            
-            entries.append(entry)
+            entries.append(ImportDictionaryEntry(
+                word: word,
+                phonetic: phonetic,
+                partOfSpeech: pos,
+                definition: definition,
+                example: example
+            ))
         }
         
         return entries
@@ -445,19 +489,17 @@ class DictionaryImportService: NSObject, ObservableObject {
             // 更新进度
             DispatchQueue.main.async {
                 self.importProgress = Double(index + 1) / Double(total)
-                self.importStatus = "正在导入词条 \(index + 1)/\(total)... \(entry.word)"
+                self.importStatus = String(format: L("import.status.importing"), index + 1, total, entry.word)
             }
             
             let cleanWord = entry.word.lowercased().trimmingCharacters(in: .whitespaces)
             
-            // 检查是否已存在
-            let existingDef = dictionaryService.getDefinition(for: cleanWord)
-            
-            if existingDef != nil {
+            // 检查是否已存在（P2 收尾：去掉 existingDef! 强制解包）
+            if let existingDef = dictionaryService.getDefinition(for: cleanWord) {
                 switch mode {
                 case .enhance:
                     // 合并释义
-                    let mergedDef = mergeDefinitions(existing: existingDef!, new: entry.definition)
+                    let mergedDef = mergeDefinitions(existing: existingDef, new: entry.definition)
                     if updateEntry(word: cleanWord, definition: mergedDef, entry: entry) {
                         updated += 1
                     } else {
@@ -481,7 +523,7 @@ class DictionaryImportService: NSObject, ObservableObject {
                 if addEntry(entry: entry) {
                     imported += 1
                 } else {
-                    warnings.append("无法添加词条：\(entry.word)")
+                    warnings.append(String(format: L("import.error.addEntryFailed"), entry.word))
                 }
             }
         }
@@ -618,8 +660,10 @@ class DictionaryImportService: NSObject, ObservableObject {
         case .csv:
             let header = "word,phonetic,partOfSpeech,definition,example,frequency,level"
             let rows = sampleEntries.map { entry in
-                "\"\(entry.word)\",\"\(entry.phonetic ?? "")\",\"\(entry.partOfSpeech ?? "")\",\"\(entry.definition)\"," +
-                "\"\(entry.example ?? "")\",\"\(entry.frequency ?? 0)\",\"\(entry.level ?? "")\""
+                [entry.word, entry.phonetic ?? "", entry.partOfSpeech ?? "", entry.definition,
+                 entry.example ?? "", "\(entry.frequency ?? 0)", entry.level ?? ""]
+                    .map { "\"\(escapeCSV($0))\"" }
+                    .joined(separator: ",")
             }
             content = header + "\n" + rows.joined(separator: "\n")
             
@@ -646,6 +690,10 @@ class DictionaryImportService: NSObject, ObservableObject {
     /// 清除所有自定义词条
     func clearCustomEntries() {
         dictionaryService.clearCustomEntries()
+        // @Published 修改必须在主线程
+        DispatchQueue.main.async {
+            self.customEntryCount = self.dictionaryService.getCustomEntryCount()
+        }
     }
     
     /// 导出当前自定义词典
@@ -687,7 +735,10 @@ class DictionaryImportService: NSObject, ObservableObject {
         case .csv:
             let header = "word,phonetic,partOfSpeech,definition,example,frequency,level"
             let rows = customEntries.map { entry in
-                "\"\(entry.word)\",\"\(entry.phoneticUS ?? "")\",\"\(entry.partOfSpeech ?? "")\",\"\(entry.definition ?? "")\",\"\(entry.example ?? "")\",\"\(entry.frequency ?? 0)\",\"\(entry.level ?? "")\""
+                [entry.word, entry.phoneticUS ?? "", entry.partOfSpeech ?? "", entry.definition ?? "",
+                 entry.example ?? "", "\(entry.frequency ?? 0)", entry.level ?? ""]
+                    .map { "\"\(escapeCSV($0))\"" }
+                    .joined(separator: ",")
             }
             content = header + "\n" + rows.joined(separator: "\n")
             

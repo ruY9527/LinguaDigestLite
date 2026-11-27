@@ -12,8 +12,6 @@ struct FeedListView: View {
     @ObservedObject var viewModel: FeedViewModel
 
     @State private var showingAddFeed: Bool = false
-    @State private var newFeedTitle: String = ""
-    @State private var newFeedUrl: String = ""
     @State private var showingErrorMessage: Bool = false
     @State private var showingRebuildConfirmation: Bool = false
     @State private var showingRefreshLog: Bool = false
@@ -58,23 +56,7 @@ struct FeedListView: View {
                 await viewModel.refreshAllFeeds()
             }
             .sheet(isPresented: $showingAddFeed) {
-                AddFeedSheet(
-                    title: $newFeedTitle,
-                    url: $newFeedUrl,
-                    onAdd: {
-                        Task {
-                            await viewModel.addFeed(title: newFeedTitle, feedUrl: newFeedUrl)
-                        }
-                        showingAddFeed = false
-                        newFeedTitle = ""
-                        newFeedUrl = ""
-                    },
-                    onCancel: {
-                        showingAddFeed = false
-                        newFeedTitle = ""
-                        newFeedUrl = ""
-                    }
-                )
+                AddFeedSheetView(feedViewModel: viewModel)
             }
             .sheet(isPresented: $showingRefreshLog) {
                 RefreshLogView(viewModel: viewModel)
@@ -342,14 +324,16 @@ struct FeedRowView: View {
 
             Spacer()
 
-            // 活跃状态指示器
-            Circle()
-                .fill(feed.isActive ? Color.green : Color.gray)
-                .frame(width: 10, height: 10)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onToggleActive()
+            // P2-02: 用明确的 Toggle 开关替代整行点击，避免误触
+            Toggle(isOn: Binding(
+                get: { feed.isActive },
+                set: { _ in onToggleActive() }
+            )) {
+                EmptyView()
+            }
+            .labelsHidden()
+            .toggleStyle(SwitchToggleStyle(tint: .green))
+            .disabled(isRefreshing)
         }
     }
 
@@ -367,56 +351,5 @@ struct FeedRowView: View {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
         return formatter.localizedString(for: date, relativeTo: Date())
-    }
-}
-
-/// 添加RSS源弹窗
-struct AddFeedSheet: View {
-    @Binding var title: String
-    @Binding var url: String
-    let onAdd: () -> Void
-    let onCancel: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(L("feed.info")) {
-                    TextField(L("feed.name"), text: $title)
-                        .textContentType(.name)
-
-                    TextField(L("feed.url"), text: $url)
-                        .textContentType(.URL)
-                        .autocapitalization(.none)
-                        .keyboardType(.URL)
-                }
-
-                Section {
-                    Button {
-                        onAdd()
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Text(L("common.add"))
-                                .fontWeight(.semibold)
-                            Spacer()
-                        }
-                    }
-                    .disabled(title.isEmpty || url.isEmpty)
-
-                    Button {
-                        onCancel()
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Text(L("common.cancel"))
-                                .foregroundColor(.secondary)
-                            Spacer()
-                        }
-                    }
-                }
-            }
-            .navigationTitle(L("nav.addFeed"))
-            .navigationBarTitleDisplayMode(.inline)
-        }
     }
 }

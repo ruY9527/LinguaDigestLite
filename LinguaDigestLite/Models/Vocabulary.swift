@@ -97,31 +97,36 @@ extension Vocabulary {
     mutating func updateReview(quality: Int) {
         let q = max(0, min(5, quality))
 
-        // 更新难度因子
+        // 更新难度因子（SM-2 标准公式）
         easeFactor = max(1.3, easeFactor + 0.1 - Double(5 - q) * (0.08 + Double(5 - q) * 0.02))
 
-        // 计算新间隔
+        // 计算新间隔：
+        // 遗忘（q<3）将 interval 归零，下次答对从 1 天重新开始；
+        // 这样答错后重新答对的序列为 1 -> 6 -> 6*EF，而不是错误地跳到 6*EF。
         if q < 3 {
-            // 复习失败，重置间隔
-            interval = 1
+            interval = 0
+            masteredLevel = max(0, masteredLevel - 1)
         } else {
-            // 复习成功
-            if reviewCount == 0 {
+            if interval == 0 {
                 interval = 1
-            } else if reviewCount == 1 {
+            } else if interval == 1 {
                 interval = 6
             } else {
-                interval = Int(Double(interval) * easeFactor)
+                interval = max(1, Int(round(Double(interval) * easeFactor)))
+            }
+
+            // 掌握程度：答对一次不直接标记"已掌握"，需高质量且间隔达到 6 天。
+            if q >= 4 && interval >= 6 {
+                masteredLevel = min(5, max(masteredLevel, 4))
+            } else {
+                masteredLevel = max(masteredLevel, 2)
             }
         }
 
-        // 更新下次复习日期
+        // interval == 0 表示当天需重学；nextReviewDate 保持为当前时间。
         nextReviewDate = Calendar.current.date(byAdding: .day, value: interval, to: Date())
         reviewCount += 1
         lastReviewedAt = Date()
-
-        // 更新掌握程度
-        masteredLevel = q
     }
 
     /// 是否需要今天复习
@@ -132,15 +137,20 @@ extension Vocabulary {
         return nextReview <= Date()
     }
 
+    /// P2-02: 共享 Formatter，避免每次渲染重建
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .abbreviated
+        return f
+    }()
+
     /// 获取下一次复习的相对时间描述
     var nextReviewDescription: String {
         guard let nextReview = nextReviewDate else {
             return L("mastery.notStarted")
         }
 
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: nextReview, relativeTo: Date())
+        return Self.relativeFormatter.localizedString(for: nextReview, relativeTo: Date())
     }
 
     /// 格式化的掌握程度描述

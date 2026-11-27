@@ -15,12 +15,15 @@ struct SentenceDetailView: View {
 
     @State private var editableTranslation: String
     @State private var editableNotes: String
+    /// P1-09: 分类可编辑，本地维护选中集合
+    @State private var selectedCategoryIds: Set<UUID>
 
     init(sentence: SavedSentence, sentenceViewModel: SentenceViewModel) {
         self.sentence = sentence
         self.sentenceViewModel = sentenceViewModel
         self._editableTranslation = State(initialValue: sentence.translation ?? "")
         self._editableNotes = State(initialValue: sentence.notes ?? "")
+        self._selectedCategoryIds = State(initialValue: Set(sentence.categoryIds))
     }
 
     var body: some View {
@@ -92,19 +95,44 @@ struct SentenceDetailView: View {
                     }
                 }
 
-                // 分类
+                // P1-09: 分类可多选编辑
                 Section(L("section.addToCategory")) {
-                    let categories = sentenceViewModel.categories.filter { !$0.isAllCategory && sentence.categoryIds.contains($0.id) }
-                    if categories.isEmpty {
+                    let selectable = sentenceViewModel.categories.filter { !$0.isAllCategory }
+                    if selectable.isEmpty {
                         Text(L("empty.noCategory"))
                             .foregroundColor(.secondary)
                     } else {
-                        ForEach(categories, id: \.id) { category in
-                            HStack {
-                                Image(systemName: category.icon)
-                                    .foregroundColor(Color(hex: category.color))
-                                Text(category.name)
-                                    .foregroundColor(.primary)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(selectable, id: \.id) { category in
+                                    let isSelected = selectedCategoryIds.contains(category.id)
+                                    Button {
+                                        if isSelected {
+                                            selectedCategoryIds.remove(category.id)
+                                        } else {
+                                            selectedCategoryIds.insert(category.id)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: category.icon)
+                                                .font(.caption2)
+                                            Text(category.name)
+                                                .font(.caption)
+                                            if isSelected {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .font(.caption2)
+                                            }
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            isSelected ? Color(hex: category.color) : Color(hex: category.color).opacity(0.2)
+                                        )
+                                        .foregroundColor(isSelected ? .white : Color(hex: category.color))
+                                        .cornerRadius(8)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                     }
@@ -134,6 +162,8 @@ struct SentenceDetailView: View {
                         var updated = sentence
                         updated.translation = editableTranslation.isEmpty ? nil : editableTranslation
                         updated.notes = editableNotes.isEmpty ? nil : editableNotes
+                        // P1-09: 保存编辑后的分类
+                        updated.categoryIds = Array(selectedCategoryIds)
                         sentenceViewModel.updateSentence(updated)
                         dismiss()
                     }

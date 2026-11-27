@@ -20,24 +20,29 @@ struct VocabularyListView: View {
     @Binding var selectedTab: Int
     @Binding var navigateToArticleId: UUID?
 
-    @State private var showingReview: Bool = false
     @State private var searchText: String = ""
     @State private var showingAddCategory: Bool = false
     @State private var showingCategoryList: Bool = false
-    @State private var showingFilteredList: Bool = false
     @State private var selectedContentType: VocabularyContentType = .words
+    /// P1-05: 左滑“移动”目标生词
+    @State private var vocabularyToMove: Vocabulary?
 
     var body: some View {
         NavigationStack {
-            Group {
-                if selectedContentType == .sentences {
-                    sentenceContent
-                } else if viewModel.vocabulary.isEmpty && !(viewModel.selectedCategory?.isAllCategory ?? true) {
-                    emptyCategoryView
-                } else if viewModel.vocabulary.isEmpty {
-                    emptyStateView
-                } else {
-                    vocabularyContent
+            VStack(spacing: 0) {
+                // P1-05: 内容类型切换器始终可见，空态下也能切换到“句子”页
+                contentTypePicker
+
+                Group {
+                    if selectedContentType == .sentences {
+                        sentenceContent
+                    } else if viewModel.vocabulary.isEmpty && !(viewModel.selectedCategory?.isAllCategory ?? true) {
+                        emptyCategoryView
+                    } else if viewModel.vocabulary.isEmpty {
+                        emptyStateView
+                    } else {
+                        vocabularyContent
+                    }
                 }
             }
             .navigationTitle(L("nav.vocabulary"))
@@ -60,6 +65,15 @@ struct VocabularyListView: View {
                                 }
                             }
                         }
+                    }
+
+                    Divider()
+
+                    // P1-05: 打通分类管理入口（新建/编辑/删除分类）
+                    Button {
+                        showingCategoryList = true
+                    } label: {
+                        Label(L("action.manageCategories"), systemImage: "folder.badge.gearshape")
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -107,8 +121,12 @@ struct VocabularyListView: View {
             }) {
                 CategoryListView(viewModel: viewModel)
             }
-            .sheet(isPresented: $showingFilteredList) {
+            .sheet(isPresented: $viewModel.showingFilteredList) {
                 FilteredVocabularyListView(viewModel: viewModel, filterType: viewModel.filterType)
+            }
+            // P1-05: 生词移动到分类
+            .sheet(item: $vocabularyToMove) { vocab in
+                MoveVocabularySheet(viewModel: viewModel, vocabulary: vocab)
             }
             .sheet(isPresented: $sentenceViewModel.showingEditSheet) {
                 if let sentence = sentenceViewModel.currentEditSentence {
@@ -131,9 +149,6 @@ struct VocabularyListView: View {
     /// 生词本内容
     private var vocabularyContent: some View {
         VStack(spacing: 0) {
-            // 内容类型切换
-            contentTypePicker
-
             // 当前分类标题
             if let category = viewModel.selectedCategory {
                 categoryHeaderView(category)
@@ -150,9 +165,6 @@ struct VocabularyListView: View {
     /// 句子内容
     private var sentenceContent: some View {
         VStack(spacing: 0) {
-            // 内容类型切换
-            contentTypePicker
-
             // 当前分类标题
             if let category = sentenceViewModel.selectedCategory {
                 sentenceCategoryHeaderView(category)
@@ -207,10 +219,19 @@ struct VocabularyListView: View {
     private var statisticsCard: some View {
         VStack(spacing: 12) {
             HStack(spacing: 20) {
-                StatItem(title: L("stat.total"), value: viewModel.totalVocabularyCount, color: .blue)
-                StatItem(title: L("stat.mastered"), value: viewModel.masteredVocabularyCount, color: .green)
-                StatItem(title: L("stat.learning"), value: viewModel.vocabulary.count - viewModel.masteredVocabularyCount - viewModel.todayReviewCount, color: .orange)
-                StatItem(title: L("stat.reviewDue"), value: viewModel.todayReviewCount, color: .red)
+                // P1-05: 统计数字可点击，打开对应筛选列表；口径与 ViewModel 完全一致
+                StatItem(title: L("stat.total"), value: viewModel.totalVocabularyCount, color: .blue) {
+                    viewModel.setFilterAndShowList(.all)
+                }
+                StatItem(title: L("stat.mastered"), value: viewModel.masteredVocabularyCount, color: .green) {
+                    viewModel.setFilterAndShowList(.mastered)
+                }
+                StatItem(title: L("stat.learning"), value: viewModel.learningVocabularyCount, color: .orange) {
+                    viewModel.setFilterAndShowList(.learning)
+                }
+                StatItem(title: L("stat.reviewDue"), value: viewModel.todayReviewCount, color: .red) {
+                    viewModel.setFilterAndShowList(.reviewToday)
+                }
             }
 
             // 进度条
@@ -264,7 +285,8 @@ struct VocabularyListView: View {
                 }
                 .swipeActions(edge: .leading) {
                     Button {
-                        // 移动到其他分类
+                        // P1-05: 弹出分类多选 Sheet，保存后更新 categoryIds
+                        vocabularyToMove = vocab
                     } label: {
                         Label(L("action.move"), systemImage: "folder")
                     }
@@ -369,7 +391,8 @@ struct VocabularyListView: View {
     /// 句子统计卡片
     private var sentenceStatisticsCard: some View {
         HStack(spacing: 20) {
-            StatItem(title: L("stat.sentences"), value: sentenceViewModel.totalSentenceCount, color: .blue)
+            // P1-05: 第一项显示当前分类句子数，第二项显示全部句子总数（不再重复）
+            StatItem(title: L("stat.sentences"), value: sentenceViewModel.sentences.count, color: .blue)
             StatItem(title: L("stat.total"), value: sentenceViewModel.totalSentenceCount, color: .green)
         }
         .padding()

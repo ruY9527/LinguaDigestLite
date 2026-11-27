@@ -24,6 +24,7 @@ struct VocabularyCategory: Identifiable, Codable {
         description: String? = nil,
         color: String = "#007AFF", // 默认蓝色
         icon: String = "folder",
+        createdAt: Date = Date(),
         isDefault: Bool = false,
         order: Int = 0
     ) {
@@ -32,7 +33,7 @@ struct VocabularyCategory: Identifiable, Codable {
         self.description = description
         self.color = color
         self.icon = icon
-        self.createdAt = Date()
+        self.createdAt = createdAt
         self.isDefault = isDefault
         self.order = order
     }
@@ -152,7 +153,7 @@ extension VocabularyCategory {
             "globe",
             "briefcase",
             "graduationcap",
-            "sciences",
+            "atom",
             "leaf"
         ]
     }

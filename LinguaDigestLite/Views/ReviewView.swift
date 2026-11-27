@@ -10,19 +10,26 @@ import SwiftUI
 /// 复习视图
 struct ReviewView: View {
     @ObservedObject var viewModel: VocabularyViewModel
+    @ObservedObject private var userSettings = UserSettings.shared
 
     @State private var showingAnswer: Bool = false
 
+    private var showPhonetic: Bool { userSettings.readingSettings.showPhonetic }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                // 进度指示
+            VStack(spacing: 16) {
+                // 进度指示（固定）
                 progressHeader
 
-                // 单词卡片
-                wordCard
+                // P0-06: 卡片内容可滚动，避免长释义把评分按钮顶出屏幕
+                ScrollView(.vertical, showsIndicators: true) {
+                    wordCard
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // 评分按钮
+                // 评分按钮（固定底部）
                 ratingButtons
             }
             .padding()
@@ -43,10 +50,12 @@ struct ReviewView: View {
     /// 进度头部
     private var progressHeader: some View {
         VStack(spacing: 8) {
-            Text(String(format: L("review.progress"), viewModel.reviewCompletedCount, viewModel.todayReviewWords.count))
+            // P0-06: 绑定会话快照总数，且至少为 1，避免除零/value>total
+            let total = max(viewModel.reviewSessionWords.count, 1)
+            Text(String(format: L("review.progress"), viewModel.reviewCompletedCount, total))
                 .font(.headline)
 
-            ProgressView(value: Double(viewModel.reviewCompletedCount), total: Double(viewModel.todayReviewWords.count))
+            ProgressView(value: Double(min(viewModel.reviewCompletedCount, total)), total: Double(total))
                 .progressViewStyle(.linear)
         }
     }
@@ -72,8 +81,8 @@ struct ReviewView: View {
                         .foregroundColor(.secondary)
                 }
 
-                // 音标
-                if let phonetic = word.phonetic {
+                // 音标（受 showPhonetic 设置控制）
+                if showPhonetic, let phonetic = word.phonetic {
                     Text(phonetic)
                         .font(.title3)
                         .foregroundColor(.secondary)

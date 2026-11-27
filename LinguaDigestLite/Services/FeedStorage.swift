@@ -3,12 +3,31 @@ import Foundation
 /// Feed CRUD 操作扩展
 extension DatabaseManager {
 
+    /// P0-02: `INSERT OR REPLACE` used to delete-then-insert, which fires the
+    /// articles.feedId foreign key and silently fails for any feed that already
+    /// has articles. SQLite's native UPSERT (3.24+) updates in place and keeps
+    /// every foreign-key reference intact.
     func insertFeed(_ feed: Feed) throws {
         try db?.execute("""
-            INSERT OR REPLACE INTO feeds
+            INSERT INTO feeds
             (id, title, link, feedUrl, description, notes, imageUrl, lastUpdated,
              isActive, isBuiltIn, createdAt, updateInterval, etag, lastModified, lastRefreshTime, consecutiveErrors)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                link = excluded.link,
+                feedUrl = excluded.feedUrl,
+                description = excluded.description,
+                notes = excluded.notes,
+                imageUrl = excluded.imageUrl,
+                lastUpdated = excluded.lastUpdated,
+                isActive = excluded.isActive,
+                isBuiltIn = excluded.isBuiltIn,
+                updateInterval = excluded.updateInterval,
+                etag = excluded.etag,
+                lastModified = excluded.lastModified,
+                lastRefreshTime = excluded.lastRefreshTime,
+                consecutiveErrors = excluded.consecutiveErrors
         """, params: [
             feed.id.uuidString, feed.title, feed.link, feed.feedUrl,
             feed.description as Any, feed.notes as Any, feed.imageUrl as Any,
@@ -32,18 +51,57 @@ extension DatabaseManager {
     }
 
     func addFeed(_ feed: Feed) -> Feed {
-        try? insertFeed(feed)
+        do {
+            try insertFeed(feed)
+        } catch {
+            print("❌ FeedStorage.addFeed failed: \(error)")
+        }
         return feed
     }
 
+    /// P0-02: updateFeed no longer routes through INSERT OR REPLACE (which used
+    /// to trip the foreign key). It executes a plain UPDATE and logs failures.
     func updateFeed(_ feed: Feed) {
-        try? insertFeed(feed) // INSERT OR REPLACE
+        do {
+            try db?.execute("""
+                UPDATE feeds SET title = ?, link = ?, feedUrl = ?, description = ?,
+                notes = ?, imageUrl = ?, lastUpdated = ?, isActive = ?, isBuiltIn = ?,
+                updateInterval = ?, etag = ?, lastModified = ?, lastRefreshTime = ?,
+                consecutiveErrors = ?
+                WHERE id = ?
+            """, params: [
+                feed.title, feed.link, feed.feedUrl,
+                feed.description as Any, feed.notes as Any, feed.imageUrl as Any,
+                feed.lastUpdated?.timeIntervalSince1970 as Any,
+                feed.isActive ? 1 : 0, feed.isBuiltIn ? 1 : 0,
+                feed.updateInterval, feed.etag as Any, feed.lastModified as Any,
+                feed.lastRefreshTime?.timeIntervalSince1970 as Any,
+                feed.consecutiveErrors, feed.id.uuidString
+            ])
+        } catch {
+            print("❌ FeedStorage.updateFeed failed: \(error)")
+        }
+    }
+
+    /// P0-02: the old order (DELETE feeds first) always hit a foreign-key
+    /// conflict for feeds with articles — even worse for favorite articles.
+    /// Delete in FK-safe order inside one transaction and keep favorites by
+    /// nulling their feedId.
+    private func safeDeleteFeed(feedId: String) throws {
+        try db?.inTransaction {
+            try db?.execute("DELETE FROM articles WHERE feedId = ? AND isFavorite = 0", params: [feedId])
+            try db?.execute("UPDATE articles SET feedId = NULL WHERE feedId = ? AND isFavorite = 1", params: [feedId])
+            try db?.execute("DELETE FROM refresh_logs WHERE feedId = ?", params: [feedId])
+            try db?.execute("DELETE FROM feeds WHERE id = ?", params: [feedId])
+        }
     }
 
     func deleteFeed(_ feed: Feed) {
-        try? db?.execute("DELETE FROM feeds WHERE id = ?", params: [feed.id.uuidString])
-        // Delete non-favorite articles for this feed
-        try? db?.execute("DELETE FROM articles WHERE feedId = ? AND isFavorite = 0", params: [feed.id.uuidString])
+        do {
+            try safeDeleteFeed(feedId: feed.id.uuidString)
+        } catch {
+            print("❌ FeedStorage.deleteFeed failed: \(error)")
+        }
     }
 
     func syncBuiltInFeeds() {
@@ -59,29 +117,55 @@ extension DatabaseManager {
                 updated.link = catalogFeed.link
                 updated.description = catalogFeed.description
                 updated.isBuiltIn = true
-                try? insertFeed(updated)
+                do {
+                    try insertFeed(updated)
+                } catch {
+                    print("❌ FeedStorage.syncBuiltInFeeds update failed: \(error)")
+                }
             }
         }
 
         // Add missing built-in feeds
         let existingURLs = Set(existing.map(\.feedUrl))
         for catalogFeed in catalog where !existingURLs.contains(catalogFeed.feedUrl) {
-            try? insertFeed(catalogFeed)
+            do {
+                try insertFeed(catalogFeed)
+            } catch {
+                print("❌ FeedStorage.syncBuiltInFeeds insert failed: \(error)")
+            }
         }
 
-        // Remove built-in feeds no longer in catalog
+        // Remove built-in feeds no longer in catalog, using the same FK-safe path
         let catalogURLs = Set(catalog.map(\.feedUrl))
         for feed in existing where !catalogURLs.contains(feed.feedUrl) {
-            try? db?.execute("DELETE FROM feeds WHERE id = ?", params: [feed.id.uuidString])
+            do {
+                try safeDeleteFeed(feedId: feed.id.uuidString)
+            } catch {
+                print("❌ FeedStorage.syncBuiltInFeeds delete failed: \(error)")
+            }
         }
     }
 
+    /// P0-02/P0-05: reset built-in feeds so the immediately following forced
+    /// refresh really re-fetches articles instead of being skipped by the
+    /// smart interval or answered with a stale 304.
     func resetBuiltInFeeds() {
         syncBuiltInFeeds()
-        try? db?.execute("""
-            DELETE FROM articles WHERE isFavorite = 0
-            AND feedId IN (SELECT id FROM feeds WHERE isBuiltIn = 1)
-        """)
+        do {
+            try db?.inTransaction {
+                try db?.execute("""
+                    DELETE FROM articles WHERE isFavorite = 0
+                    AND feedId IN (SELECT id FROM feeds WHERE isBuiltIn = 1)
+                """)
+                try db?.execute("""
+                    UPDATE feeds SET etag = NULL, lastModified = NULL,
+                    lastRefreshTime = NULL, consecutiveErrors = 0, isActive = 1
+                    WHERE isBuiltIn = 1
+                """)
+            }
+        } catch {
+            print("❌ FeedStorage.resetBuiltInFeeds failed: \(error)")
+        }
     }
 
     private func feedFromRow(_ row: [String: Any]) -> Feed? {

@@ -66,11 +66,16 @@ extension Article {
         return L("article.noPreview")
     }
     
+    /// P2-02: 共享 Formatter，避免每次渲染重建
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .abbreviated
+        return f
+    }()
+
     /// 格式化的发布日期（publishedAt 为空时回退到 fetchedAt）
     var formattedDate: String {
         let date = publishedAt ?? fetchedAt
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+        return Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 }

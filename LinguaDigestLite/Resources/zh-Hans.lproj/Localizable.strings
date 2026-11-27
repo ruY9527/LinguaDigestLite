@@ -78,6 +78,7 @@
 "refreshSummary.partial" = "%1$d个成功 · %2$d个失败（%3$@）";
 "refreshSummary.allSuccess" = "%1$d个全部成功 · 新增%2$d篇";
 "refreshSummary.allSuccessNoNew" = "%d个全部成功 · 无新文章";
+"refreshSummary.allUpToDate" = "所有订阅源均为最新 · 无需刷新";
 "refreshSummary.failedNames" = "%1$@等%2$d个";
 "list.separator" = "、";
 "source.progressValue" = "%d%%";
@@ -93,6 +94,7 @@
 "feed.notesHint" = "可以为这个订阅源添加备注，方便识别和分类";
 "status.adding" = "正在添加...";
 "alert.addFailed" = "添加失败";
+"alert.articleMissing" = "原文章已不存在，可能已被清理删除。";
 "section.exampleFeeds" = "示例RSS源";
 "feed.note.bbc" = "英国广播公司新闻";
 "feed.note.guardian" = "英国卫报世界新闻";
@@ -125,7 +127,8 @@
 "lemma.label" = "原形: %@";
 "section.definitions" = "释义";
 "section.context" = "原文上下文";
-"hint.systemDict" = "iOS系统词典有详细释义";
+"hint.systemDict" = "iOS系统词典有详细释义（点击查看）";
+"hint.noOfflineDefinition" = "离线词典暂无释义，可点击上方系统词典按钮查看详情";
 "section.chineseDef" = "中文释义";
 "section.addToCategory" = "添加到分类";
 "action.addToVocab" = "加入生词本";
@@ -147,6 +150,8 @@
 "stat.learning" = "学习中";
 "stat.reviewDue" = "待复习";
 "action.startReview" = "开始今日复习 (%d词)";
+"action.manageCategories" = "管理分类";
+"nav.editCategory" = "编辑分类";
 "action.move" = "移动";
 "empty.noVocabInCategory" = "该分类暂无生词";
 "empty.noVocabInCategoryHint" = "添加生词时可选择此分类";
@@ -319,6 +324,8 @@
 "error.network" = "网络错误: %@";
 "error.fetchFailed" = "获取全文失败: %@";
 "error.addFeedFailed" = "添加RSS源失败: %@";
+"error.invalidFeedUrl" = "RSS源地址无效，请输入以 http:// 或 https:// 开头的有效网址";
+"error.feedAlreadyExists" = "该RSS源已存在，请勿重复添加";
 
 /* === 刷新日志错误 === */
 "httpError.404" = "HTTP 404 · 资源不存在";
@@ -427,9 +434,6 @@
 "color.brown" = "棕色";
 "color.gray" = "灰色";
 
-/* === 阅读器提示 === */
-"hint.systemDictPrompt" = "点击下方「打开原文」可使用系统词典查看详细释义";
-
 /* === 词汇统计 === */
 "vocab.statsSummary" = "共%1$d词，已掌握%2$d，学习中%3$d，待学习%4$d，今日复习%5$d";
 
@@ -467,3 +471,50 @@
 "search.sentences" = "搜索句子";
 "sentence.createdAt" = "收藏时间";
 "empty.noCategory" = "暂无分类";
+
+/* === P2: 通知闭环 === */
+"notification.dailyReviewTitle" = "每日复习提醒";
+"notification.dailyReviewBody" = "今天有 %d 个单词待复习，来看看吧";
+"notification.dailyReviewBodyGeneric" = "来复习今天的单词吧，保持学习节奏";
+"notification.testTitle" = "LinguaDigestLite 测试通知";
+"notification.testBody" = "这是一条测试通知";
+"notification.immediateTitle" = "复习提醒";
+"notification.immediateBody" = "你有 %d 个单词待复习";
+
+/* === P2: 重置确认 === */
+"alert.confirmReset" = "重置所有设置？";
+"alert.confirmResetMsg" = "此操作将恢复所有设置为默认值，并取消每日复习提醒。该操作不可撤销。";
+
+/* === P2: 句子展开 === */
+"sentence.expandDetail" = "点击展开详情";
+
+/* === P2: RSS 错误 === */
+"error.feed.invalidURL" = "无效的URL地址";
+"error.feed.invalidResponse" = "无效的服务器响应";
+"error.feed.httpError" = "HTTP错误: %d";
+"error.feed.parseError" = "解析错误: %@";
+"error.feed.invalidEncoding" = "编码错误";
+"error.feed.networkError" = "网络错误: %@";
+
+/* === P2: 语音语速与发音人 === */
+"speech.rate.verySlow" = "很慢";
+"speech.rate.slow" = "慢";
+"speech.rate.normal" = "适中";
+"speech.rate.fast" = "较快";
+"speech.rate.veryFast" = "快";
+"voice.americanDefault" = "美式英语 (默认)";
+"voice.british" = "英式英语";
+"voice.australian" = "澳式英语";
+"voice.irish" = "爱尔兰英语";
+"voice.southAfrican" = "南非英语";
+
+/* === P2: 词典导入错误与状态 === */
+"import.status.reading" = "正在读取文件...";
+"import.status.importing" = "正在导入词条 %d/%d... %@";
+"import.error.readFile" = "无法读取文件内容";
+"import.error.noValidEntries" = "文件中没有有效词条";
+"import.error.jsonConvert" = "无法转换 JSON 数据";
+"import.error.jsonParse" = "JSON 解析失败：%@";
+"import.error.csvEmpty" = "CSV 文件为空";
+"import.error.csvMissingField" = "CSV 缺少必要字段：%@";
+"import.error.addEntryFailed" = "无法添加词条：%@";

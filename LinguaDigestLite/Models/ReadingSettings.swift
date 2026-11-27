@@ -19,6 +19,8 @@ struct ReadingSettings: Codable {
     var vocabularyLevel: VocabularyLevel
     var showPhonetic: Bool
     var speechRate: Float // 朗读速度 0.3-0.8
+    /// 选中的系统发音人 identifier；Codable 合成解码用 decodeIfPresent，旧存档缺失时为 nil
+    var voiceIdentifier: String?
 
     init() {
         self.fontSize = 17
@@ -30,16 +32,38 @@ struct ReadingSettings: Codable {
         self.vocabularyLevel = .intermediate
         self.showPhonetic = true
         self.speechRate = 0.5
+        self.voiceIdentifier = nil
     }
 
     static let standardFonts = [
         "System": nil,
         "Georgia": "Georgia",
         "Charter": "Charter",
-        "Lora": "Lora-Regular",
+        "Avenir Next": "AvenirNext-Regular",
         "Palatino": "Palatino",
         "Times New Roman": "TimesNewRomanPSMT"
     ]
+
+    private enum CodingKeys: String, CodingKey {
+        case fontSize, lineHeight, paragraphSpacing, marginSize, theme, fontName
+        case autoHighlightNewWords, vocabularyLevel, showPhonetic, speechRate, voiceIdentifier
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fontSize = try container.decode(CGFloat.self, forKey: .fontSize)
+        lineHeight = try container.decode(CGFloat.self, forKey: .lineHeight)
+        paragraphSpacing = try container.decode(CGFloat.self, forKey: .paragraphSpacing)
+        marginSize = try container.decode(CGFloat.self, forKey: .marginSize)
+        theme = try container.decode(ReadingTheme.self, forKey: .theme)
+        fontName = try container.decodeIfPresent(String.self, forKey: .fontName)
+        autoHighlightNewWords = try container.decode(Bool.self, forKey: .autoHighlightNewWords)
+        vocabularyLevel = try container.decode(VocabularyLevel.self, forKey: .vocabularyLevel)
+        showPhonetic = try container.decode(Bool.self, forKey: .showPhonetic)
+        speechRate = try container.decode(Float.self, forKey: .speechRate)
+        // 旧存档没有该 key，decodeIfPresent 返回 nil，向后兼容
+        voiceIdentifier = try container.decodeIfPresent(String.self, forKey: .voiceIdentifier)
+    }
 }
 
 /// 每日复习提醒设置
@@ -95,19 +119,49 @@ enum ReadingTheme: String, Codable, CaseIterable {
     
     var backgroundColor: String {
         switch self {
-        case .light: return "#FFFFFF"
-        case .dark: return "#1C1C1E"
-        case .sepia: return "#F4ECD8"
-        case .green: return "#E8F5E9"
+        case .light: return "#F6F7F9"
+        case .dark: return "#121214"
+        case .sepia: return "#EFE6D5"
+        case .green: return "#DFEFE1"
         }
     }
     
     var textColor: String {
         switch self {
-        case .light: return "#000000"
-        case .dark: return "#FFFFFF"
-        case .sepia: return "#5B4636"
-        case .green: return "#2E7D32"
+        case .light: return "#1C1C1E"
+        case .dark: return "#F2F2F7"
+        case .sepia: return "#4A3728"
+        case .green: return "#1F4E24"
+        }
+    }
+
+    /// 卡片背景色（与页面背景分层），避免暗色主题白字白底
+    var cardBackgroundColor: String {
+        switch self {
+        case .light: return "#FFFFFF"
+        case .dark: return "#1C1C1E"
+        case .sepia: return "#F7F0E2"
+        case .green: return "#EAF6EC"
+        }
+    }
+
+    /// 次级文字色（元信息、摘要标题等）
+    var secondaryTextColor: String {
+        switch self {
+        case .light: return "#6E6E73"
+        case .dark: return "#AEAEB2"
+        case .sepia: return "#7D6552"
+        case .green: return "#4B7550"
+        }
+    }
+
+    /// 卡片描边色
+    var borderColor: String {
+        switch self {
+        case .light: return "#E5E5EA"
+        case .dark: return "#3A3A3C"
+        case .sepia: return "#D9C9AC"
+        case .green: return "#C4DEC8"
         }
     }
 }

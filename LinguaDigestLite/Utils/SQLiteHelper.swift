@@ -1,10 +1,18 @@
 import Foundation
 import SQLite3
 
-/// Lightweight SQLite3 wrapper using the C API
+/// Lightweight SQLite3 wrapper using the C API.
+///
+/// P0-01: All access to the single `sqlite3*` handle is serialized through a
+/// recursive lock so that `execute` / `query` / `inTransaction` are safe to call
+/// from the main thread, background TaskGroups and notification callbacks alike.
+/// The lock is recursive on purpose: `inTransaction(_:)` opens a transaction
+/// while holding the lock, and statements issued inside the block re-enter the
+/// same lock instead of deadlocking.
 class SQLiteHelper {
     private var db: OpaquePointer?
     private let path: String
+    private let lock = NSRecursiveLock()
 
     init(path: String) throws {
         self.path = path
@@ -20,7 +28,9 @@ class SQLiteHelper {
             db = nil
             throw SQLiteError.openFailed(errMsg)
         }
-        // Enable WAL mode for better concurrent read performance
+        // Wait up to 5s for a concurrent writer instead of returning SQLITE_BUSY.
+        sqlite3_busy_timeout(db, 5000)
+        // Enable WAL mode for better concurrent read performance.
         try execute("PRAGMA journal_mode=WAL")
         try execute("PRAGMA foreign_keys=ON")
     }
@@ -35,6 +45,8 @@ class SQLiteHelper {
 
     @discardableResult
     func execute(_ sql: String) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         guard let db else { throw SQLiteError.databaseNotOpen }
         var errMsg: UnsafeMutablePointer<CChar>?
         let result = sqlite3_exec(db, sql, nil, nil, &errMsg)
@@ -43,7 +55,7 @@ class SQLiteHelper {
             if let errMsg {
                 message = String(cString: errMsg)
             } else {
-                message = "Unknown error"
+                message = lastError
             }
             sqlite3_free(errMsg)
             throw SQLiteError.executionFailed(message)
@@ -53,6 +65,8 @@ class SQLiteHelper {
 
     @discardableResult
     func execute(_ sql: String, params: [Any]) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         guard let db else { throw SQLiteError.databaseNotOpen }
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
@@ -73,6 +87,8 @@ class SQLiteHelper {
     // MARK: - Query
 
     func query(_ sql: String) throws -> [[String: Any]] {
+        lock.lock()
+        defer { lock.unlock() }
         guard let db else { throw SQLiteError.databaseNotOpen }
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
@@ -85,6 +101,8 @@ class SQLiteHelper {
     }
 
     func query(_ sql: String, params: [Any]) throws -> [[String: Any]] {
+        lock.lock()
+        defer { lock.unlock() }
         guard let db else { throw SQLiteError.databaseNotOpen }
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
@@ -97,14 +115,47 @@ class SQLiteHelper {
         return try readRows(stmt)
     }
 
+    // MARK: - Transactions
+
+    /// Runs `block` inside a single SQLite transaction. Nested calls are safe:
+    /// the lock is recursive, and a transaction already in progress is reused
+    /// (SQLite has no native nested transactions) instead of issuing a second
+    /// BEGIN that would fail.
+    func inTransaction<T>(_ block: () throws -> T) throws -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        guard db != nil else { throw SQLiteError.databaseNotOpen }
+
+        let alreadyInTransaction = sqlite3_get_autocommit(db) == 0
+        if alreadyInTransaction {
+            // Already inside a transaction (e.g. nested helper call) — just run
+            // the block; the outermost transaction owns BEGIN/COMMIT/ROLLBACK.
+            return try block()
+        }
+
+        try execute("BEGIN TRANSACTION")
+        do {
+            let result = try block()
+            try execute("COMMIT")
+            return result
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
     // MARK: - Convenience
 
     var lastInsertRowId: Int64 {
+        lock.lock()
+        defer { lock.unlock() }
         guard let db else { return 0 }
         return sqlite3_last_insert_rowid(db)
     }
 
     var changes: Int {
+        lock.lock()
+        defer { lock.unlock() }
         guard let db else { return 0 }
         return Int(sqlite3_changes(db))
     }
@@ -117,6 +168,7 @@ class SQLiteHelper {
     }
 
     private func bindParams(_ params: [Any], to stmt: OpaquePointer?) throws {
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (index, param) in params.enumerated() {
             let i = Int32(index + 1)
             let result: Int32
@@ -131,7 +183,7 @@ class SQLiteHelper {
 
             switch value {
             case let val as String:
-                result = sqlite3_bind_text(stmt, i, val, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+                result = sqlite3_bind_text(stmt, i, val, -1, transient)
             case let val as Int:
                 result = sqlite3_bind_int64(stmt, i, Int64(val))
             case let val as Int64:
@@ -144,10 +196,10 @@ class SQLiteHelper {
                 result = sqlite3_bind_null(stmt, i)
             case let val as Data:
                 result = val.withUnsafeBytes { ptr in
-                    sqlite3_bind_blob(stmt, i, ptr.baseAddress, Int32(val.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+                    sqlite3_bind_blob(stmt, i, ptr.baseAddress, Int32(val.count), transient)
                 }
             default:
-                result = sqlite3_bind_text(stmt, i, "\(value)", -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+                result = sqlite3_bind_text(stmt, i, "\(value)", -1, transient)
             }
             guard result == SQLITE_OK else {
                 throw SQLiteError.bindingFailed("Failed to bind param at index \(index): \(lastError)")
@@ -167,7 +219,8 @@ class SQLiteHelper {
         var rows: [[String: Any]] = []
         let columnCount = sqlite3_column_count(stmt)
 
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var stepResult = sqlite3_step(stmt)
+        while stepResult == SQLITE_ROW {
             var row: [String: Any] = [:]
             for i in 0..<columnCount {
                 let columnName = String(cString: sqlite3_column_name(stmt, i))
@@ -193,6 +246,13 @@ class SQLiteHelper {
                 }
             }
             rows.append(row)
+            stepResult = sqlite3_step(stmt)
+        }
+        // P0-01: a loop ending for any reason other than SQLITE_DONE means the
+        // statement failed mid-iteration (BUSY/ERROR/...). Never silently return
+        // truncated or empty data.
+        guard stepResult == SQLITE_DONE else {
+            throw SQLiteError.executionFailed(lastError)
         }
         return rows
     }

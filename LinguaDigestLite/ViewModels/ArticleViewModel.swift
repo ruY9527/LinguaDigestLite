@@ -17,6 +17,11 @@ class ArticleViewModel: ObservableObject {
     @Published var showingFavoritesOnly: Bool = false
     @Published var showingUnreadOnly: Bool = false
 
+    /// P2-02: 缓存计数，避免 body 每次渲染都全表查库。仅在 loadArticles / 状态变更时刷新。
+    @Published private(set) var totalCount: Int = 0
+    @Published private(set) var unreadCount: Int = 0
+    @Published private(set) var favoriteCount: Int = 0
+
     private let databaseManager = DatabaseManager.shared
     private let feedService = FeedService.shared
     private var cancellables = Set<AnyCancellable>()
@@ -39,7 +44,16 @@ class ArticleViewModel: ObservableObject {
             articles = databaseManager.fetchAllArticles()
         }
 
+        refreshCounts()
+
         isLoading = false
+    }
+
+    /// P2-02: 从 SQL COUNT 刷新缓存计数
+    private func refreshCounts() {
+        totalCount = databaseManager.articleTotalCount()
+        unreadCount = databaseManager.unreadArticleCount()
+        favoriteCount = databaseManager.favoriteArticleCount()
     }
 
     /// 选择RSS源
@@ -144,18 +158,4 @@ class ArticleViewModel: ObservableObject {
         isLoading = false
     }
 
-    /// 未读文章数量
-    var unreadCount: Int {
-        databaseManager.fetchUnreadArticles().count
-    }
-
-    /// 收藏文章数量
-    var favoriteCount: Int {
-        databaseManager.fetchFavoriteArticles().count
-    }
-
-    /// 文章总数（始终反映实际总数，不受当前筛选影响）
-    var totalCount: Int {
-        databaseManager.fetchAllArticles().count
-    }
 }

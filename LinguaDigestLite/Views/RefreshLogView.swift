@@ -14,18 +14,22 @@ struct RefreshLogView: View {
     }
 
     private struct LogGroup: Identifiable {
-        let date: String
+        let day: Date
         let logs: [RefreshLogEntry]
-        var id: String { date }
+        var id: Date { day }
+        /// P2-03: 展示时再格式化日期字符串，排序按 Date 类型进行
+        var date: String { day.formatted(date: .abbreviated, time: .omitted) }
     }
 
     private var groupedLogs: [LogGroup] {
+        // P2-03: 按 Calendar.startOfDay 归一化的 Date 分组，按 Date 降序排序，
+        // 避免英文环境下月份字符串字母排序错乱（如 Oct 排在 Nov 前）。
         let grouped = Dictionary(grouping: filteredLogs) { log in
-            log.timestamp.formatted(date: .abbreviated, time: .omitted)
+            Calendar.current.startOfDay(for: log.timestamp)
         }
         return grouped
             .sorted { $0.key > $1.key }
-            .map { LogGroup(date: $0.key, logs: $0.value) }
+            .map { LogGroup(day: $0.key, logs: $0.value) }
     }
 
     var body: some View {

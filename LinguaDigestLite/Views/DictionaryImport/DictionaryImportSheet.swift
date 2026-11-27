@@ -39,7 +39,8 @@ struct DictionaryImportSheet: View {
 
                 // 导入模式说明
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(String(format: L("sheet.importModeLabel"), importMode.rawValue))
+                    // P2-03: 显示本地化名称而非英文枚举值
+                    Text(String(format: L("sheet.importModeLabel"), importMode.displayName))
                         .font(.headline)
 
                     Text(importModeDescription(importMode))

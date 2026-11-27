@@ -13,7 +13,10 @@ struct VocabularyRowView: View {
     let categories: [VocabularyCategory]
     let onSpeak: () -> Void
 
+    @ObservedObject private var userSettings = UserSettings.shared
     @State private var isExpanded: Bool = false
+
+    private var showPhonetic: Bool { userSettings.readingSettings.showPhonetic }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -62,7 +65,7 @@ struct VocabularyRowView: View {
                     Text(vocabulary.word)
                         .font(.headline)
 
-                    if let phonetic = vocabulary.phonetic {
+                    if showPhonetic, let phonetic = vocabulary.phonetic {
                         Text(phonetic)
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -237,7 +240,8 @@ struct VocabularyRowView: View {
         if isExpanded, let englishDef = vocabulary.englishDefinition, !englishDef.isEmpty {
             let normalizedDef = englishDef.replacingOccurrences(of: "\\n", with: "\n")
             VStack(alignment: .leading, spacing: 4) {
-                Text(L("section.chineseDef"))
+                // P2-03: 展示英文释义，标题不应误用"中文释义"
+                Text(L("section.englishDefLabel"))
                     .font(.caption2)
                     .foregroundColor(.secondary)
 

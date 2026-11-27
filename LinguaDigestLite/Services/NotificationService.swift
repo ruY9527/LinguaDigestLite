@@ -17,6 +17,7 @@ class NotificationService: NSObject {
     
     /// 通知标识符
     private let dailyReviewNotificationId = "dailyReviewReminder"
+    private let immediateReviewNotificationId = "immediateReviewReminder"
     
     /// 通知权限状态
     private(set) var isAuthorized: Bool = false
@@ -28,7 +29,7 @@ class NotificationService: NSObject {
     
     // MARK: - 权限请求
     
-    /// 请求通知权限
+    /// 请求通知权限（仅在用户主动开启提醒时调用）
     func requestAuthorization(completion: @escaping (Bool, Error?) -> Void) {
         let options: UNAuthorizationOptions = [.alert, .sound, .badge, .provisional]
         
@@ -52,13 +53,12 @@ class NotificationService: NSObject {
     
     // MARK: - 每日复习提醒
     
-    /// 设置每日复习提醒
+    /// 设置每日复习提醒（通用文案，不依赖待复习数量）
     /// - Parameters:
     ///   - hour: 提醒时间（小时，0-23）
     ///   - minute: 提醒时间（分钟，0-59）
     ///   - enabled: 是否启用
     func setDailyReviewReminder(hour: Int, minute: Int, enabled: Bool, completion: @escaping (Bool) -> Void) {
-        // 先取消现有提醒
         cancelDailyReviewReminder()
         
         if !enabled {
@@ -66,28 +66,24 @@ class NotificationService: NSObject {
             return
         }
         
-        // 创建通知内容
         let content = UNMutableNotificationContent()
-        content.title = "每日复习提醒"
-        content.body = "今天有一些生词需要复习，快来巩固一下吧！"
+        content.title = L("notification.dailyReviewTitle")
+        content.body = L("notification.dailyReviewBodyGeneric")
         content.sound = .default
         content.badge = 1
         
-        // 创建每日重复的时间触发器
         var dateComponents = DateComponents()
         dateComponents.hour = hour
         dateComponents.minute = minute
         
         let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents, repeats: true)
         
-        // 创建请求
         let request = UNNotificationRequest(
             identifier: dailyReviewNotificationId,
             content: content,
             trigger: trigger
         )
         
-        // 添加通知
         notificationCenter.add(request) { error in
             DispatchQueue.main.async {
                 if let error = error {
@@ -101,20 +97,28 @@ class NotificationService: NSObject {
         }
     }
     
-    /// 设置带有待复习数量的每日提醒
+    /// 设置带有待复习数量的每日提醒。
+    /// P2-01: enabled == true 且 reviewCount == 0 时仍保留每日重复提醒（使用通用激励文案），
+    /// 不再取消后续计划，确保当天无待复习词时后续有词依然会被提醒。
     func setDailyReviewReminderWithCount(hour: Int, minute: Int, enabled: Bool, reviewCount: Int, completion: @escaping (Bool) -> Void) {
         cancelDailyReviewReminder()
         
-        if !enabled || reviewCount == 0 {
+        guard enabled else {
             completion(true)
             return
         }
         
         let content = UNMutableNotificationContent()
-        content.title = "每日复习提醒"
-        content.body = "今天有 \(reviewCount) 个生词待复习，快来巩固记忆吧！"
+        content.title = L("notification.dailyReviewTitle")
+        if reviewCount > 0 {
+            content.body = String(format: L("notification.dailyReviewBody"), reviewCount)
+            content.badge = NSNumber(value: reviewCount)
+        } else {
+            // 无待复习词时保留提醒计划，仅使用通用文案与空徽章
+            content.body = L("notification.dailyReviewBodyGeneric")
+            content.badge = nil
+        }
         content.sound = .default
-        content.badge = NSNumber(value: reviewCount)
         
         var dateComponents = DateComponents()
         dateComponents.hour = hour
@@ -143,22 +147,19 @@ class NotificationService: NSObject {
     /// 更新提醒内容（刷新待复习数量）
     func updateReminderContent(reviewCount: Int) {
         checkAuthorizationStatus { status in
-            if status == .authorized {
-                // 获取当前设置的提醒时间
-                self.notificationCenter.getPendingNotificationRequests { requests in
-                    for request in requests where request.identifier == self.dailyReviewNotificationId {
-                        if let trigger = request.trigger as? UNCalendarNotificationTrigger {
-                            let hour = trigger.dateComponents.hour ?? 9
-                            let minute = trigger.dateComponents.minute ?? 0
-                            
-                            self.setDailyReviewReminderWithCount(
-                                hour: hour,
-                                minute: minute,
-                                enabled: true,
-                                reviewCount: reviewCount,
-                                completion: { _ in }
-                            )
-                        }
+            guard status == .authorized else { return }
+            self.notificationCenter.getPendingNotificationRequests { requests in
+                for request in requests where request.identifier == self.dailyReviewNotificationId {
+                    if let trigger = request.trigger as? UNCalendarNotificationTrigger {
+                        let hour = trigger.dateComponents.hour ?? 9
+                        let minute = trigger.dateComponents.minute ?? 0
+                        self.setDailyReviewReminderWithCount(
+                            hour: hour,
+                            minute: minute,
+                            enabled: true,
+                            reviewCount: reviewCount,
+                            completion: { _ in }
+                        )
                     }
                 }
             }
@@ -170,11 +171,10 @@ class NotificationService: NSObject {
     /// 发送即时测试通知
     func sendTestNotification(completion: @escaping (Bool) -> Void) {
         let content = UNMutableNotificationContent()
-        content.title = "复习提醒测试"
-        content.body = "这是一条测试通知，提醒功能正常工作！"
+        content.title = L("notification.testTitle")
+        content.body = L("notification.testBody")
         content.sound = .default
         
-        // 5秒后触发
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
         
         let request = UNNotificationRequest(
@@ -198,15 +198,15 @@ class NotificationService: NSObject {
         }
         
         let content = UNMutableNotificationContent()
-        content.title = "生词复习"
-        content.body = "你有 \(reviewCount) 个生词等待复习"
+        content.title = L("notification.immediateTitle")
+        content.body = String(format: L("notification.immediateBody"), reviewCount)
         content.sound = .default
         content.badge = NSNumber(value: reviewCount)
         
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
         
         let request = UNNotificationRequest(
-            identifier: "immediateReviewReminder",
+            identifier: immediateReviewNotificationId,
             content: content,
             trigger: trigger
         )
@@ -229,7 +229,12 @@ class NotificationService: NSObject {
     /// 清除应用图标徽章
     func clearBadge() {
         notificationCenter.removeAllDeliveredNotifications()
-        UIApplication.shared.applicationIconBadgeNumber = 0
+        // P2-01: iOS 16+ 用 setBadgeCount(0, withCompletionHandler: nil)，低版本回退到已废弃属性
+        if #available(iOS 16.0, *) {
+            notificationCenter.setBadgeCount(0, withCompletionHandler: nil)
+        } else {
+            UIApplication.shared.applicationIconBadgeNumber = 0
+        }
     }
     
     // MARK: - 获取待发送通知
@@ -271,7 +276,6 @@ extension NotificationService: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        // 在前台也显示通知
         completionHandler([.banner, .sound, .badge])
     }
     
@@ -283,10 +287,8 @@ extension NotificationService: UNUserNotificationCenterDelegate {
     ) {
         let identifier = response.notification.request.identifier
         
-        // 根据通知类型处理
-        if identifier == dailyReviewNotificationId {
-            // 用户点击了复习提醒，可以跳转到复习页面
-            // 这里可以发送通知或调用回调
+        // P2-01: 每日提醒与即时复习提醒点击后都进入复习闭环
+        if identifier == dailyReviewNotificationId || identifier == immediateReviewNotificationId {
             NotificationCenter.default.post(name: .didTapReviewReminder, object: nil)
         }
         

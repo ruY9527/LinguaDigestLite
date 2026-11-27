@@ -97,8 +97,30 @@ extension DatabaseManager {
     }
 
     func updateVocabulary(_ vocabulary: Vocabulary) {
-        try? insertVocabulary(vocabulary)
+        do {
+            try insertVocabulary(vocabulary)
+        } catch {
+            print("❌ DatabaseManager.updateVocabulary failed: \(error)")
+        }
         notifyVocabularyDidChange()
+    }
+
+    /// P0-06: 单事务静默批量更新，仅在 notify=true 时发通知。
+    /// 用于释义补全等后台写入，避免 N 次通知造成主线程反复重载。
+    func updateVocabularyBatch(_ items: [Vocabulary], notify: Bool = false) {
+        guard !items.isEmpty else { return }
+        do {
+            try db?.inTransaction {
+                for item in items {
+                    try insertVocabulary(item)
+                }
+            }
+        } catch {
+            print("❌ DatabaseManager.updateVocabularyBatch failed: \(error)")
+        }
+        if notify {
+            notifyVocabularyDidChange()
+        }
     }
 
     func updateVocabularyCategory(_ vocabulary: Vocabulary, categoryId: UUID?) {

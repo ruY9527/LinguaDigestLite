@@ -35,6 +35,15 @@ extension DatabaseManager {
         return rows.compactMap(articleFromRow)
     }
 
+    /// P1-09: 按 ID 精确查询单篇文章，供句子跳转绕过当前列表筛选状态。
+    func fetchArticle(by id: UUID) -> Article? {
+        guard let rows = try? db?.query(
+            "SELECT * FROM articles WHERE id = ? LIMIT 1",
+            params: [id.uuidString]
+        ) else { return nil }
+        return rows.first.flatMap(articleFromRow)
+    }
+
     func fetchFavoriteArticles() -> [Article] {
         guard let rows = try? db?.query("SELECT * FROM articles WHERE isFavorite = 1 ORDER BY fetchedAt DESC") else { return [] }
         return rows.compactMap(articleFromRow)
@@ -63,61 +72,70 @@ extension DatabaseManager {
         ])
     }
 
+    /// P0-01: `feedId == nil` used to be bound as NULL, so `feedId = ?` was
+    /// always UNKNOWN and dedup silently failed. Use `IS ?`, which works for
+    /// both NULL and non-NULL values.
     func articleExists(link: String, feedId: UUID?) -> Bool {
         let rows = try? db?.query(
-            "SELECT COUNT(*) as cnt FROM articles WHERE link = ? AND feedId = ?",
+            "SELECT COUNT(*) as cnt FROM articles WHERE link = ? AND feedId IS ?",
             params: [link, feedId?.uuidString as Any]
         )
         return (rows?.first?["cnt"] as? Int64 ?? 0) > 0
     }
 
     /// Batch add articles with dedup by (link, feedId). Updates existing articles' content if richer.
+    /// P0-01: replaced the scattered `articleQueue` with a single SQLiteHelper
+    /// transaction; all statements inside are serialized by SQLiteHelper's lock.
     func addArticles(_ articles: [Article]) -> Int {
-        return articleQueue.sync {
-            var addedCount = 0
-            for article in articles {
-                let existing = try? db?.query(
-                    "SELECT id, content, imageUrl FROM articles WHERE link = ? AND feedId = ?",
-                    params: [article.link, article.feedId?.uuidString as Any]
-                )
+        var addedCount = 0
+        do {
+            try db?.inTransaction {
+                for article in articles {
+                    let existing = try db?.query(
+                        "SELECT id, content, imageUrl FROM articles WHERE link = ? AND feedId IS ?",
+                        params: [article.link, article.feedId?.uuidString as Any]
+                    )
 
-                if let existingRow = existing?.first {
-                    let existingContentLen = (existingRow["content"] as? String)?.count ?? 0
-                    let existingImageUrl = existingRow["imageUrl"] as? String
+                    if let existingRow = existing?.first {
+                        let existingContentLen = (existingRow["content"] as? String)?.count ?? 0
+                        let existingImageUrl = existingRow["imageUrl"] as? String
 
-                    var shouldUpdateContent = false
-                    var newContent: String? = nil
-                    if let nc = article.content, !nc.isEmpty, nc.count > existingContentLen {
-                        newContent = nc
-                        shouldUpdateContent = true
+                        var shouldUpdateContent = false
+                        var newContent: String? = nil
+                        if let nc = article.content, !nc.isEmpty, nc.count > existingContentLen {
+                            newContent = nc
+                            shouldUpdateContent = true
+                        }
+
+                        var shouldUpdateImage = false
+                        var newImageUrl: String? = nil
+                        if let ni = article.imageUrl, !ni.isEmpty,
+                           existingImageUrl == nil || existingImageUrl?.isEmpty == true {
+                            newImageUrl = ni
+                            shouldUpdateImage = true
+                        }
+
+                        try db?.execute("""
+                            UPDATE articles SET title = ?, summary = ?, author = ?,
+                            content = CASE WHEN ? THEN ? ELSE content END,
+                            imageUrl = CASE WHEN ? THEN ? ELSE imageUrl END
+                            WHERE id = ?
+                        """, params: [
+                            article.title, article.summary as Any, article.author as Any,
+                            shouldUpdateContent ? 1 : 0, newContent as Any,
+                            shouldUpdateImage ? 1 : 0, newImageUrl as Any,
+                            (existingRow["id"] as? String) ?? ""
+                        ])
+                    } else {
+                        try insertArticle(article)
+                        addedCount += 1
                     }
-
-                    var shouldUpdateImage = false
-                    var newImageUrl: String? = nil
-                    if let ni = article.imageUrl, !ni.isEmpty,
-                       existingImageUrl == nil || existingImageUrl?.isEmpty == true {
-                        newImageUrl = ni
-                        shouldUpdateImage = true
-                    }
-
-                    try? db?.execute("""
-                        UPDATE articles SET title = ?, summary = ?, author = ?,
-                        content = CASE WHEN ? THEN ? ELSE content END,
-                        imageUrl = CASE WHEN ? THEN ? ELSE imageUrl END
-                        WHERE id = ?
-                    """, params: [
-                        article.title, article.summary as Any, article.author as Any,
-                        shouldUpdateContent ? 1 : 0, newContent as Any,
-                        shouldUpdateImage ? 1 : 0, newImageUrl as Any,
-                        (existingRow["id"] as? String) ?? ""
-                    ])
-                } else {
-                    try? insertArticle(article)
-                    addedCount += 1
                 }
             }
-            return addedCount
+        } catch {
+            print("❌ ArticleStorage.addArticles failed: \(error)")
         }
+        return addedCount
     }
 
     func markArticleAsRead(_ article: Article) {
@@ -143,6 +161,28 @@ extension DatabaseManager {
 
     func deleteFavoriteArticle(_ article: Article) {
         try? db?.execute("DELETE FROM articles WHERE id = ?", params: [article.id.uuidString])
+    }
+
+    // MARK: - P2-02: 轻量计数查询（避免全表拉取后 .count）
+
+    private func countArticles(matching sql: String) -> Int {
+        guard let rows = try? db?.query(sql) else { return 0 }
+        return (rows.first?["cnt"] as? Int64).map { Int($0) } ?? 0
+    }
+
+    /// 文章总数（SQL COUNT，不拉取整表）
+    func articleTotalCount() -> Int {
+        countArticles(matching: "SELECT COUNT(*) as cnt FROM articles")
+    }
+
+    /// 未读文章数（SQL COUNT）
+    func unreadArticleCount() -> Int {
+        countArticles(matching: "SELECT COUNT(*) as cnt FROM articles WHERE isRead = 0")
+    }
+
+    /// 收藏文章数（SQL COUNT）
+    func favoriteArticleCount() -> Int {
+        countArticles(matching: "SELECT COUNT(*) as cnt FROM articles WHERE isFavorite = 1")
     }
 
     // MARK: - Article Cleanup

@@ -3,33 +3,29 @@
 //  LinguaDigestLite
 //
 //  Extracted from FeedService.swift
+//  P1-06: 元素路径栈解析器，支持 RSS 2.0 / Atom 1.0 / RDF，兼容嵌套标签。
 //
 
 import Foundation
 
-/// 自定义RSS XML解析器
+/// 自定义 RSS / Atom XML 解析器
+///
+/// P1-06: 使用元素路径栈替代脆弱的扁平 parsingState 枚举，彻底解决
+/// `<image>`、`</image>`、`<media:content>`、`<author><name>` 等嵌套标签
+/// 导致的元信息丢失与状态错乱；并支持 Atom `<link href="..."/>`。
 class RSSParser: NSObject, XMLParserDelegate {
     private let data: Data
     private let feedUrl: String
 
-    private var currentElement: String = ""
+    /// 当前打开的元素的完整小写名（含命名空间前缀），如 `["rss", "channel", "item", "title"]`
+    private var elementStack: [String] = []
     private var currentText: String = ""
+    /// 当前 `<link>` 的 URL 来自属性（Atom href），didEnd 时不再用元素文本覆盖
+    private var currentLinkCameFromAttribute = false
 
     private var feed: Feed?
     private var articles: [Article] = []
     private var currentArticle: ArticleBuilder?
-
-    private var parsingState: ParsingState = .start
-
-    enum ParsingState {
-        case start
-        case feed
-        case feedImage
-        case item
-        case itemEnclosure
-        case itemContent
-        case itemMedia
-    }
 
     struct ArticleBuilder {
         var title: String?
@@ -46,159 +42,157 @@ class RSSParser: NSObject, XMLParserDelegate {
         self.feedUrl = feedUrl
     }
 
-    func parse() -> (feed: Feed?, articles: [Article]) {
+    /// P1-06: 解析失败且无任何有效文章时抛出底层 parserError（不再静默吞错）
+    func parse() throws -> (feed: Feed?, articles: [Article]) {
         let parser = XMLParser(data: data)
         parser.delegate = self
-
-        if parser.parse() {
-            return (feed, articles)
+        let succeeded = parser.parse()
+        if !succeeded && articles.isEmpty {
+            throw FeedError.parseError(parser.parserError?.localizedDescription ?? "XML parse failed")
         }
-        return (nil, [])
+        return (feed, articles)
+    }
+
+    // MARK: - Helpers
+
+    /// 去掉命名空间前缀取本地名，如 `content:encoded` -> `encoded`
+    private static func localName(of fullName: String) -> String {
+        if let index = fullName.lastIndex(of: ":") {
+            return String(fullName[fullName.index(after: index)...])
+        }
+        return fullName
+    }
+
+    private var isInsideItem: Bool {
+        elementStack.contains {
+            let local = Self.localName(of: $0)
+            return local == "item" || local == "entry"
+        }
+    }
+
+    /// 栈中（不含当前元素）是否存在指定本地名的父元素
+    private func parentHas(_ name: String) -> Bool {
+        guard elementStack.count >= 2 else { return false }
+        return elementStack.dropLast().contains { Self.localName(of: $0) == name }
+    }
+
+    private func updateFeed(_ mutate: (inout Feed) -> Void) {
+        guard var current = feed else { return }
+        mutate(&current)
+        feed = current
     }
 
     // MARK: - XMLParserDelegate
 
     func parserDidStartDocument(_ parser: XMLParser) {
-        parsingState = .start
+        elementStack = []
+        currentText = ""
+        currentLinkCameFromAttribute = false
+        feed = nil
+        articles = []
+        currentArticle = nil
     }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
-        currentElement = elementName.lowercased()
+        let full = elementName.lowercased()
+        let local = Self.localName(of: full)
         currentText = ""
+        currentLinkCameFromAttribute = false
 
-        switch currentElement {
-        case "rss", "rdf:channel":
-            parsingState = .feed
-
-        case "channel":
-            if parsingState == .start {
-                parsingState = .feed
-            }
-
-        case "image":
-            if parsingState == .feed {
-                parsingState = .feedImage
-            }
-
-        case "item", "entry":
-            parsingState = .item
-            currentArticle = ArticleBuilder()
-
-        case "enclosure":
-            if parsingState == .item {
-                if let url = attributeDict["url"], let type = attributeDict["type"], type.hasPrefix("image") {
-                    currentArticle?.imageUrl = url
+        // P1-06: Atom <link href="..." rel="alternate"/>（优先 alternate 或无 rel）
+        if local == "link", let href = attributeDict["href"] {
+            let rel = attributeDict["rel"]?.lowercased()
+            if rel == nil || rel == "alternate" {
+                currentLinkCameFromAttribute = true
+                if isInsideItem {
+                    currentArticle?.link = href
+                } else {
+                    updateFeed { $0.link = href }
                 }
             }
+        }
 
-        case "content:encoded":
-            parsingState = .itemContent
-
-        case "media:content":
-            if parsingState == .item, let url = attributeDict["url"] {
+        // RSS enclosure 图片
+        if full == "enclosure", let url = attributeDict["url"] {
+            let type = attributeDict["type"] ?? ""
+            if type.hasPrefix("image") {
                 currentArticle?.imageUrl = url
             }
-            parsingState = .itemMedia
-
-        default:
-            break
         }
+
+        // Media RSS 图片（media:content / media:thumbnail）
+        if (full == "media:content" || full == "media:thumbnail"), let url = attributeDict["url"] {
+            currentArticle?.imageUrl = url
+        }
+
+        // item / entry 开始一篇文章
+        if local == "item" || local == "entry" {
+            currentArticle = ArticleBuilder()
+        }
+
+        elementStack.append(full)
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
         currentText += string
     }
 
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        let text = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let decodedText = HTMLEntityDecoder.decodeHTMLEntities(text)
-
-        switch parsingState {
-        case .feed:
-            handleFeedElement(elementName.lowercased(), text: decodedText)
-
-        case .feedImage:
-            if elementName.lowercased() == "url" {
-                if let existingFeed = feed {
-                    var mutableFeed = existingFeed
-                    mutableFeed.imageUrl = decodedText
-                    feed = mutableFeed
-                }
-            }
-
-        case .item:
-            handleItemElement(elementName.lowercased(), text: decodedText)
-
-        case .itemContent:
-            if elementName.lowercased() == "content:encoded" || elementName.lowercased() == "content" {
-                currentArticle?.content = decodedText
-            }
-            parsingState = .item
-
-        case .itemMedia:
-            parsingState = .item
-
-        default:
-            break
-        }
-
-        currentElement = ""
-        currentText = ""
-
-        // 状态恢复
-        if elementName.lowercased() == "item" || elementName.lowercased() == "entry" {
-            if let builder = currentArticle, let title = builder.title, let link = builder.link {
-                let sanitizedSummary = HTMLContentExtractor.sanitizeReadableArticleText(builder.summary) ?? HTMLContentExtractor.cleanHTMLContent(builder.summary ?? "")
-                let sanitizedContent = HTMLContentExtractor.sanitizeReadableArticleText(builder.content)
-                let articleContent = sanitizedContent ?? sanitizedSummary
-
-                let article = Article(
-                    feedId: feed?.id,
-                    title: title,
-                    link: link,
-                    author: builder.author,
-                    summary: sanitizedSummary.isEmpty ? nil : sanitizedSummary,
-                    content: articleContent,
-                    imageUrl: builder.imageUrl,
-                    publishedAt: builder.publishedAt
-                )
-                articles.append(article)
-            }
-            currentArticle = nil
-            parsingState = .feed
-        }
-
-        if elementName.lowercased() == "channel" || elementName.lowercased() == "feed" {
-            parsingState = .start
+    /// P1-06: 部分 RSS 源正文放在 CDATA 块中
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        if let text = String(data: CDATABlock, encoding: .utf8) {
+            currentText += text
         }
     }
 
-    private func handleFeedElement(_ element: String, text: String) {
-        switch element {
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        let full = elementName.lowercased()
+        let local = Self.localName(of: full)
+        let decodedText = HTMLEntityDecoder.decodeHTMLEntities(
+            currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+
+        // item / entry 结束：收尾文章（此时内部子元素已各自结束并写入 builder）
+        if local == "item" || local == "entry" {
+            finalizeArticle()
+            if !elementStack.isEmpty { elementStack.removeLast() }
+            currentText = ""
+            currentLinkCameFromAttribute = false
+            return
+        }
+
+        if isInsideItem {
+            handleItemElement(local: local, full: full, text: decodedText)
+        } else {
+            handleFeedElement(local: local, full: full, text: decodedText)
+        }
+
+        if !elementStack.isEmpty { elementStack.removeLast() }
+        currentText = ""
+        currentLinkCameFromAttribute = false
+    }
+
+    private func handleFeedElement(local: String, full: String, text: String) {
+        switch local {
         case "title":
-            let cleanTitle = HTMLContentExtractor.cleanHTMLContent(text)
+            let clean = HTMLContentExtractor.cleanHTMLContent(text)
             if feed == nil {
-                feed = Feed(title: cleanTitle, link: "", feedUrl: feedUrl, isBuiltIn: false)
+                feed = Feed(title: clean, link: "", feedUrl: feedUrl, isBuiltIn: false)
             } else {
-                if let existingFeed = feed {
-                    var mutableFeed = existingFeed
-                    mutableFeed.title = cleanTitle
-                    feed = mutableFeed
-                }
+                updateFeed { $0.title = clean }
             }
 
         case "link":
-            if let existingFeed = feed {
-                var mutableFeed = existingFeed
-                mutableFeed.link = text
-                feed = mutableFeed
+            if !currentLinkCameFromAttribute {
+                updateFeed { $0.link = text }
             }
 
-        case "description":
-            if let existingFeed = feed {
-                var mutableFeed = existingFeed
-                mutableFeed.description = text
-                feed = mutableFeed
+        case "description", "subtitle": // Atom 用 subtitle
+            updateFeed { $0.description = text }
+
+        case "url":
+            // P1-06: 仅在 <image> 内部读取 URL，且栈机制保证 </image> 后自动回到 feed 上下文
+            if parentHas("image") {
+                updateFeed { $0.imageUrl = text }
             }
 
         default:
@@ -206,31 +200,68 @@ class RSSParser: NSObject, XMLParserDelegate {
         }
     }
 
-    private func handleItemElement(_ element: String, text: String) {
-        switch element {
+    private func handleItemElement(local: String, full: String, text: String) {
+        switch local {
         case "title":
             currentArticle?.title = HTMLContentExtractor.cleanHTMLContent(text)
 
         case "link":
-            currentArticle?.link = text
+            if !currentLinkCameFromAttribute {
+                currentArticle?.link = text
+            }
 
-        case "author", "dc:creator":
-            currentArticle?.author = text
+        case "author":
+            // RSS <author>email</author>
+            if !text.isEmpty { currentArticle?.author = text }
+
+        case "name":
+            // Atom <author><name>...</name></author>
+            if parentHas("author") && !text.isEmpty { currentArticle?.author = text }
+
+        case "creator":
+            if full == "dc:creator" { currentArticle?.author = text }
 
         case "description", "summary":
             currentArticle?.summary = text
 
-        case "pubdate", "published", "dc:date", "updated":
+        case "pubdate", "published", "updated", "date":
             if currentArticle?.publishedAt == nil {
                 currentArticle?.publishedAt = parseDate(text)
             }
 
-        case "content":
+        case "content", "encoded": // <content> 与 <content:encoded>
             currentArticle?.content = text
 
         default:
             break
         }
+    }
+
+    private func finalizeArticle() {
+        guard let builder = currentArticle,
+              let title = builder.title, !title.isEmpty,
+              let link = builder.link, !link.isEmpty else {
+            currentArticle = nil
+            return
+        }
+
+        let sanitizedSummary = HTMLContentExtractor.sanitizeReadableArticleText(builder.summary)
+            ?? HTMLContentExtractor.cleanHTMLContent(builder.summary ?? "")
+        let sanitizedContent = HTMLContentExtractor.sanitizeReadableArticleText(builder.content)
+        let articleContent = sanitizedContent ?? sanitizedSummary
+
+        let article = Article(
+            feedId: feed?.id,
+            title: title,
+            link: link,
+            author: builder.author,
+            summary: sanitizedSummary.isEmpty ? nil : sanitizedSummary,
+            content: articleContent,
+            imageUrl: builder.imageUrl,
+            publishedAt: builder.publishedAt
+        )
+        articles.append(article)
+        currentArticle = nil
     }
 
     private func parseDate(_ dateString: String) -> Date? {

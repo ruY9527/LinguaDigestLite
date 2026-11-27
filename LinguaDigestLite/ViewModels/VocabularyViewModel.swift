@@ -44,6 +44,7 @@ enum VocabularyFilterType: String, CaseIterable {
 }
 
 /// 生词本ViewModel
+@MainActor
 class VocabularyViewModel: ObservableObject {
     @Published var vocabulary: [Vocabulary] = []
     @Published var todayReviewWords: [Vocabulary] = []
@@ -55,6 +56,11 @@ class VocabularyViewModel: ObservableObject {
     @Published var showingCategoryManagement: Bool = false
     @Published var currentReviewWord: Vocabulary?
     @Published var reviewCompletedCount: Int = 0
+
+    /// P0-06: 独立复习会话队列。评分期间只索引该快照，完全不受后台
+    /// vocabulary 刷新影响，杜绝"每评一个词就跳过下一个词"。
+    @Published private(set) var reviewSessionWords: [Vocabulary] = []
+    @Published private(set) var reviewSessionIndex: Int = 0
     
     /// 筛选状态
     @Published var filterType: VocabularyFilterType = .all
@@ -76,7 +82,12 @@ class VocabularyViewModel: ObservableObject {
         NotificationCenter.default.publisher(for: .vocabularyDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.reloadData()
+                guard let self else { return }
+                // P0-06: 复习进行中不打断会话状态；仅刷新底层数据。
+                Task { @MainActor [weak self] in
+                    guard let self, !self.showingReviewMode else { return }
+                    self.reloadData()
+                }
             }
             .store(in: &cancellables)
     }
@@ -139,15 +150,15 @@ class VocabularyViewModel: ObservableObject {
         case .mastered:
             return masteredVocabularyCount
         case .learning:
-            return vocabulary.count - masteredVocabularyCount - todayReviewCount
+            return learningVocabularyCount
         case .reviewToday:
             return todayReviewCount
         }
     }
     
-    /// 学习中单词数量
+    /// 学习中单词数量（与 filteredVocabularyForType(.learning) 口径完全一致，绝不为负）
     var learningVocabularyCount: Int {
-        vocabulary.count - masteredVocabularyCount - todayReviewCount
+        vocabulary.filter { $0.masteredLevel > 0 && $0.masteredLevel < 4 }.count
     }
 
     /// 选择分类
@@ -220,9 +231,20 @@ class VocabularyViewModel: ObservableObject {
         loadVocabulary()
     }
 
-    /// 更新生词分类
+    /// 更新生词分类（单分类，保留旧接口）
     func updateVocabularyCategory(_ vocab: Vocabulary, categoryId: UUID?) {
         databaseManager.updateVocabularyCategory(vocab, categoryId: categoryId)
+        loadVocabulary()
+    }
+
+    /// P1-05: 将生词移动到多选分类集合，主分类取第一个。
+    func moveVocabulary(_ vocab: Vocabulary, to categoryIds: [UUID]) {
+        var updated = vocab
+        var seen = Set<UUID>()
+        let uniqueIds = categoryIds.filter { seen.insert($0).inserted }
+        updated.categoryIds = uniqueIds
+        updated.categoryId = uniqueIds.first
+        databaseManager.updateVocabulary(updated)
         loadVocabulary()
     }
 
@@ -242,16 +264,31 @@ class VocabularyViewModel: ObservableObject {
         return vocabulary.contains { $0.word.lowercased() == word.lowercased() }
     }
 
-    /// 开始今日复习
+    /// 开始今日复习：从 todayReviewWords 拷贝独立快照。
     func startReview() {
-        showingReviewMode = true
-        reviewCompletedCount = 0
-
-        if todayReviewWords.isEmpty {
-            // 没有待复习的单词
+        guard !todayReviewWords.isEmpty else {
             showingReviewMode = false
+            return
+        }
+
+        reviewSessionWords = todayReviewWords
+        reviewSessionIndex = 0
+        reviewCompletedCount = 0
+        showingReviewMode = true
+        currentReviewWord = reviewSessionWords.first
+    }
+
+    /// P0-06: 会话队列游标前移；完成后 reload，但会话本身不受后台刷新影响。
+    private func advanceReviewSession() {
+        reviewCompletedCount += 1
+        reviewSessionIndex += 1
+
+        if reviewSessionIndex < reviewSessionWords.count {
+            currentReviewWord = reviewSessionWords[reviewSessionIndex]
         } else {
-            currentReviewWord = todayReviewWords.first
+            showingReviewMode = false
+            currentReviewWord = nil
+            loadVocabulary()
         }
     }
 
@@ -262,39 +299,27 @@ class VocabularyViewModel: ObservableObject {
 
         var updatedWord = word
         updatedWord.updateReview(quality: quality)
-
         databaseManager.updateVocabulary(updatedWord)
 
-        // 移到下一个单词
-        reviewCompletedCount += 1
-
-        if reviewCompletedCount < todayReviewWords.count {
-            currentReviewWord = todayReviewWords[reviewCompletedCount]
-        } else {
-            // 所有单词复习完成
-            showingReviewMode = false
-            currentReviewWord = nil
-            loadVocabulary()
+        // 同步会话快照中的同一词条，保证连续评分使用最新状态。
+        if reviewSessionIndex < reviewSessionWords.count {
+            reviewSessionWords[reviewSessionIndex] = updatedWord
         }
+
+        advanceReviewSession()
     }
 
     /// 跳过当前单词
     func skipCurrentReview() {
-        reviewCompletedCount += 1
-
-        if reviewCompletedCount < todayReviewWords.count {
-            currentReviewWord = todayReviewWords[reviewCompletedCount]
-        } else {
-            showingReviewMode = false
-            currentReviewWord = nil
-            loadVocabulary()
-        }
+        advanceReviewSession()
     }
 
     /// 结束复习
     func endReview() {
         showingReviewMode = false
         currentReviewWord = nil
+        reviewSessionWords = []
+        reviewSessionIndex = 0
         loadVocabulary()
     }
 
@@ -352,45 +377,53 @@ class VocabularyViewModel: ObservableObject {
     }
 
     /// 为历史数据补全缺失的释义，避免生词本点击后无内容可展示。
+    /// P0-06: 仅记录真正变更的词条，一次静默批量写回，杜绝通知风暴。
     private func backfillVocabularyDefinitionsIfNeeded() {
-        var hasUpdates = false
+        var updatedItems: [Vocabulary] = []
 
         for index in vocabulary.indices {
-            if vocabulary[index].definition?.isEmpty ?? true,
-               let definition = dictionaryService.getDefinition(for: vocabulary[index].word),
+            var item = vocabulary[index]
+            var changed = false
+
+            if item.definition?.isEmpty ?? true,
+               let definition = dictionaryService.getDefinition(for: item.word),
                !definition.isEmpty {
-                vocabulary[index].definition = definition
-                hasUpdates = true
+                item.definition = definition
+                changed = true
             }
 
-            if vocabulary[index].partOfSpeech?.isEmpty ?? true,
-               let partOfSpeech = dictionaryService.getPartOfSpeechFromDictionary(for: vocabulary[index].word) {
-                vocabulary[index].partOfSpeech = partOfSpeech
-                hasUpdates = true
+            if item.partOfSpeech?.isEmpty ?? true,
+               let partOfSpeech = dictionaryService.getPartOfSpeechFromDictionary(for: item.word) {
+                item.partOfSpeech = partOfSpeech
+                changed = true
             }
 
             // 补全按词性分组的释义
-            if vocabulary[index].groupedDefinitions == nil || vocabulary[index].groupedDefinitions?.isEmpty == true {
-                let grouped = dictionaryService.getGroupedDefinitions(for: vocabulary[index].word)
+            if item.groupedDefinitions == nil || item.groupedDefinitions?.isEmpty == true {
+                let grouped = dictionaryService.getGroupedDefinitions(for: item.word)
                 if !grouped.isEmpty {
-                    vocabulary[index].groupedDefinitions = grouped.map { PosDefinitions(pos: $0.pos, definitions: $0.definitions) }
-                    hasUpdates = true
+                    item.groupedDefinitions = grouped.map { PosDefinitions(pos: $0.pos, definitions: $0.definitions) }
+                    changed = true
                 }
             }
 
             // 补全英文释义
-            if vocabulary[index].englishDefinition == nil || vocabulary[index].englishDefinition?.isEmpty == true {
-                if let englishDef = dictionaryService.getEnglishDefinition(for: vocabulary[index].word) {
-                    vocabulary[index].englishDefinition = englishDef
-                    hasUpdates = true
+            if item.englishDefinition == nil || item.englishDefinition?.isEmpty == true {
+                if let englishDef = dictionaryService.getEnglishDefinition(for: item.word) {
+                    item.englishDefinition = englishDef
+                    changed = true
                 }
+            }
+
+            if changed {
+                vocabulary[index] = item
+                updatedItems.append(item)
             }
         }
 
-        if hasUpdates {
-            for item in vocabulary {
-                databaseManager.updateVocabulary(item)
-            }
+        // 单事务静默写入；@Published 数组更新已在主线程进行，无需触发通知重载。
+        if !updatedItems.isEmpty {
+            databaseManager.updateVocabularyBatch(updatedItems, notify: false)
         }
     }
 }

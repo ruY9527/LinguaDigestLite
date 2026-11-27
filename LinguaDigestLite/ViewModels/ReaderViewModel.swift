@@ -22,7 +22,9 @@ class ReaderViewModel: ObservableObject {
     @Published var content: String = ""
     @Published var isLoadingContent: Bool = true
     @Published var isFavorite: Bool = false
-    @Published var isSpeaking: Bool = false
+    @Published private(set) var isSpeaking: Bool = false
+    @Published private(set) var isPaused: Bool = false
+    @Published private(set) var speakingProgress: Double = 0.0
     @Published var currentReadingProgress: Double?
 
     // 单词查询相关
@@ -31,6 +33,7 @@ class ReaderViewModel: ObservableObject {
     @Published var selectedWord: String?
     @Published var selectedWordDefinition: String?
     @Published var selectedWordDefinitions: [String] = []
+    @Published var selectedWordPhonetic: String?
     @Published var selectedWordPartOfSpeech: String?
     @Published var selectedWordContext: String?
     @Published var wordAnalysis: WordAnalysis?
@@ -51,15 +54,40 @@ class ReaderViewModel: ObservableObject {
     private let databaseManager = DatabaseManager.shared
     private let feedService = FeedService.shared
     private let dictionaryService = DictionaryService.shared
-    private let speechSynthesizer = AVSpeechSynthesizer()
+    private let speechService = SpeechService.shared
     private var cancellables = Set<AnyCancellable>()
+
+    /// P2-02: 初始化时缓存来源名称，避免每次渲染都 fetchAllFeeds()
+    private let cachedSourceName: String
 
     init(article: Article) {
         self.article = article
         self.isFavorite = article.isFavorite
 
+        // 一次性解析来源名称
+        if let feedId = article.feedId,
+           let feed = databaseManager.fetchAllFeeds().first(where: { $0.id == feedId }) {
+            self.cachedSourceName = feed.title
+        } else {
+            self.cachedSourceName = L("source.unknown")
+        }
+
         loadContent()
         loadCategories()
+
+        // 朗读状态统一由 SpeechService.shared 驱动
+        speechService.$isSpeaking
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.isSpeaking = $0 }
+            .store(in: &cancellables)
+        speechService.$isPaused
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.isPaused = $0 }
+            .store(in: &cancellables)
+        speechService.$speakingProgress
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.speakingProgress = $0 }
+            .store(in: &cancellables)
 
         // 监听清除选中通知
         NotificationCenter.default.publisher(for: .clearTextSelection)
@@ -127,49 +155,48 @@ class ReaderViewModel: ObservableObject {
 
     // MARK: - 朗读
 
-    /// 朗读文章
+    /// 朗读文章（全文模式，跟随用户设置的语速与发音人）
     func speakArticle() {
         guard !content.isEmpty else { return }
-
-        let utterance = AVSpeechUtterance(string: content)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        utterance.rate = 0.5
-        utterance.pitchMultiplier = 1.0
-
-        speechSynthesizer.speak(utterance)
-        isSpeaking = true
+        speechService.speak(content)
     }
 
     /// 停止朗读
     func stopSpeaking() {
-        speechSynthesizer.stopSpeaking(at: .immediate)
-        isSpeaking = false
+        speechService.stop()
         currentReadingProgress = nil
+    }
+
+    /// 暂停 / 继续朗读切换
+    func togglePauseSpeaking() {
+        if speechService.isPaused {
+            speechService.resume()
+        } else {
+            speechService.pause()
+        }
     }
 
     /// 朗读单个单词
     func speakWord(_ word: String) {
-        let utterance = AVSpeechUtterance(string: word)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        utterance.rate = 0.4
-
-        speechSynthesizer.speak(utterance)
+        speechService.speakWord(word)
     }
     
     /// 朗读句子
     func speakSentence(_ sentence: String) {
-        let utterance = AVSpeechUtterance(string: sentence)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        utterance.rate = 0.45
-        
-        speechSynthesizer.speak(utterance)
+        speechService.speakParagraph(sentence)
     }
 
     // MARK: - 单词查询
 
     /// 查询单词
-    func lookupWord(_ word: String) {
+    /// - Parameters:
+    ///   - word: 目标单词
+    ///   - near: 双击位置在全文中的 UTF-16 偏移，用于提取最近的一处上下文
+    func lookupWord(_ word: String, near: Int? = nil) {
         selectedWord = word
+
+        // P1-04: 读取音标（美式优先），供悬浮卡片展示与写入生词本
+        selectedWordPhonetic = dictionaryService.dictionaryEntries(for: word).first?.phoneticUS
 
         // 获取单词分析（词性、原形等）
         let pos = dictionaryService.getPartOfSpeech(for: word)
@@ -195,21 +222,18 @@ class ReaderViewModel: ObservableObject {
         if !definitions.isEmpty {
             selectedWordDefinitions = definitions
             selectedWordDefinition = definitions.joined(separator: "；")
-        } else if dictionaryService.hasSystemDefinition(for: word) {
-            selectedWordDefinitions = []
-            selectedWordDefinition = L("hint.systemDictPrompt")
         } else {
+            // P1-04: 绝不把提示语写入释义，保持 nil，UI 层按空态显示提示
             selectedWordDefinitions = []
             selectedWordDefinition = nil
         }
 
-        // 获取上下文（从文章中查找）
-        selectedWordContext = extractContextForWord(word)
+        // 获取上下文（优先按点击位置就近提取）
+        selectedWordContext = extractContextForWord(word, near: near)
 
-        // 优先展示 ECDICT 离线释义悬浮卡片；仅当离线词典无结果时回退到系统词典
-        let hasOfflineDefinitions = !definitions.isEmpty
-        showingWordDefinition = hasOfflineDefinitions
-        showingSystemDictionarySheet = !hasOfflineDefinitions && dictionaryService.hasSystemDefinition(for: word)
+        // P1-04: 无论是否查到释义，都展示悬浮卡片；无离线释义时卡片内提示并允许打开系统词典
+        showingWordDefinition = true
+        showingSystemDictionarySheet = false
     }
 
     /// 关闭单词定义卡片
@@ -219,6 +243,7 @@ class ReaderViewModel: ObservableObject {
         selectedWord = nil
         selectedWordDefinition = nil
         selectedWordDefinitions = []
+        selectedWordPhonetic = nil
         selectedWordGroupedDefinitions = []
         selectedWordEnglishDefinition = nil
         selectedWordPartOfSpeech = nil
@@ -227,27 +252,48 @@ class ReaderViewModel: ObservableObject {
         selectedCategoryIdsForWord = []
     }
     
-    /// 从文章中提取单词上下文
-    private func extractContextForWord(_ word: String) -> String? {
-        guard !content.isEmpty else { return nil }
+    /// 从文章中提取单词上下文（P0-08 安全重写）
+    /// - Parameters:
+    ///   - word: 目标单词
+    ///   - offset: 用户点击位置在全文中的 UTF-16 偏移；传入后选择距离最近的匹配项
+    ///
+    /// 全程使用 `Range(nsRange, in: content)` 把 UTF-16 位置转换为 String.Index，
+    /// 再用 `index(_:offsetBy:limitedBy:)` 安全裁剪，杜绝把 UTF-16 location
+    /// 当 Character 偏移使用导致的越界闪退；词边界匹配避免 "in" 命中 "into"。
+    private func extractContextForWord(_ word: String, near offset: Int? = nil) -> String? {
+        guard !content.isEmpty, !word.isEmpty else { return nil }
 
-        let lowercasedContent = content.lowercased()
-        let lowercasedWord = word.lowercased()
-
-        if let range = lowercasedContent.range(of: lowercasedWord) {
-            let nsRange = NSRange(range, in: content)
-            let contextLength = 50
-            let start = max(0, nsRange.location - contextLength)
-            let end = min(content.count, nsRange.location + nsRange.length + contextLength)
-
-            let startIndex = content.index(content.startIndex, offsetBy: start)
-            let endIndex = content.index(content.startIndex, offsetBy: end)
-
-            let context = content[startIndex..<endIndex]
-            return "...\(context)..."
+        let pattern = "\\b" + NSRegularExpression.escapedPattern(for: word) + "\\b"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
         }
 
-        return nil
+        let fullRange = NSRange(content.startIndex..., in: content)
+        let matches = regex.matches(in: content, options: [], range: fullRange)
+        guard var bestMatch = matches.first else { return nil }
+
+        // 若给出点击偏移，选择最近的匹配
+        if let offset {
+            var bestDistance = Int.max
+            for match in matches {
+                let distance = abs(match.range.location - offset)
+                if distance < bestDistance {
+                    bestDistance = distance
+                    bestMatch = match
+                }
+            }
+        }
+
+        // UTF-16 NSRange -> String.Index 安全转换
+        guard let matchRange = Range(bestMatch.range, in: content) else { return nil }
+
+        let contextLength = 50
+        let startIndex = content.index(matchRange.lowerBound, offsetBy: -contextLength, limitedBy: content.startIndex) ?? content.startIndex
+        let endIndex = content.index(matchRange.upperBound, offsetBy: contextLength, limitedBy: content.endIndex) ?? content.endIndex
+
+        guard startIndex < endIndex else { return nil }
+        let context = content[startIndex..<endIndex]
+        return "...\(context)..."
     }
 
     // MARK: - 生词本
@@ -281,6 +327,7 @@ class ReaderViewModel: ObservableObject {
         let vocabulary = Vocabulary(
             word: word,
             definition: definitionToSave,
+            phonetic: selectedWordPhonetic,
             partOfSpeech: selectedWordPartOfSpeech,
             exampleSentence: context,
             articleId: article.id,
@@ -372,15 +419,9 @@ class ReaderViewModel: ObservableObject {
 
     // MARK: - 文章信息
 
-    /// 来源名称
+    /// 来源名称（init 时缓存，O(1) 读取）
     var sourceName: String {
-        if let feedId = article.feedId {
-            let feeds = databaseManager.fetchAllFeeds()
-            if let feed = feeds.first(where: { $0.id == feedId }) {
-                return feed.title
-            }
-        }
-        return L("source.unknown")
+        cachedSourceName
     }
 
     /// 发布日期描述（publishedAt 为空时回退到 fetchedAt）

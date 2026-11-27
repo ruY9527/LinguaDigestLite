@@ -62,6 +62,7 @@ extension DatabaseManager {
             description: row["description"] as? String,
             color: (row["color"] as? String) ?? "#007AFF",
             icon: (row["icon"] as? String) ?? "folder",
+            createdAt: (row["createdAt"] as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date(),
             isDefault: (row["isDefault"] as? Int64) == 1,
             order: Int(row["order"] as? Int64 ?? 0)
         )

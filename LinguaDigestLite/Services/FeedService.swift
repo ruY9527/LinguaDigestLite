@@ -35,8 +35,9 @@ class FeedService {
             return FeedFetchResult(feed: nil, articles: [], etag: nil, lastModified: nil, notModified: true)
         }
 
+        // P1-06: parse() 现可抛出底层解析错误，错误向上透传而非静默吞掉
         let parser = RSSParser(data: fetchResult.data, feedUrl: feedUrl)
-        let result = parser.parse()
+        let result = try parser.parse()
 
         return FeedFetchResult(
             feed: result.feed,
@@ -48,10 +49,11 @@ class FeedService {
     }
 
     /// 获取数据（支持条件请求）
-    private func fetchData(from url: URL, etag: String? = nil, lastModified: String? = nil) async throws -> (data: Data, responseEtag: String?, responseLastModified: String?, notModified: Bool) {
+    /// - Parameter acceptHeader: P1-06: 按 RSS / HTML 场景使用不同 Accept，避免部分站点返回 406
+    private func fetchData(from url: URL, etag: String? = nil, lastModified: String? = nil, acceptHeader: String = "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8") async throws -> (data: Data, responseEtag: String?, responseLastModified: String?, responseCharset: String?, notModified: Bool) {
         var request = URLRequest(url: url)
         request.setValue("Mozilla/5.0 (compatible; LinguaDigestLite/1.0)", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/rss+xml, application/xml, text/xml", forHTTPHeaderField: "Accept")
+        request.setValue(acceptHeader, forHTTPHeaderField: "Accept")
 
         if let etag {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
@@ -67,7 +69,7 @@ class FeedService {
         }
 
         if httpResponse.statusCode == 304 {
-            return (Data(), nil, nil, true)
+            return (Data(), nil, nil, nil, true)
         }
 
         guard httpResponse.statusCode == 200 else {
@@ -76,8 +78,43 @@ class FeedService {
 
         let responseEtag = httpResponse.value(forHTTPHeaderField: "ETag")
         let responseLastModified = httpResponse.value(forHTTPHeaderField: "Last-Modified")
+        let responseCharset = Self.charsetFromContentType(httpResponse.value(forHTTPHeaderField: "Content-Type"))
 
-        return (data, responseEtag, responseLastModified, false)
+        return (data, responseEtag, responseLastModified, responseCharset, false)
+    }
+
+    /// 从 Content-Type 中提取 charset 参数
+    private static func charsetFromContentType(_ contentType: String?) -> String? {
+        guard let contentType else { return nil }
+        let parts = contentType.split(separator: ";")
+        for part in parts {
+            let trimmed = part.trimmingCharacters(in: .whitespaces)
+            if trimmed.lowercased().hasPrefix("charset=") {
+                var name = String(trimmed.dropFirst("charset=".count))
+                name = name.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+                if !name.isEmpty { return name }
+            }
+        }
+        return nil
+    }
+
+    /// P1-06: 按 charset -> UTF-8 -> ISO-Latin-1 -> Windows-1252 顺序解码 HTML
+    private static func decodeHTMLData(_ data: Data, charsetHeader: String?) -> String? {
+        if let charsetHeader,
+           let encoding = String.Encoding(charsetName: charsetHeader),
+           let decoded = String(data: data, encoding: encoding) {
+            return decoded
+        }
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        if let latin1 = String(data: data, encoding: .isoLatin1) {
+            return latin1
+        }
+        if let cp1252 = String(data: data, encoding: .windowsCP1252) {
+            return cp1252
+        }
+        return nil
     }
 
     // MARK: - 全文提取
@@ -88,9 +125,14 @@ class FeedService {
             throw FeedError.invalidURL
         }
 
-        let fetchResult = try await fetchData(from: articleURL)
+        // P1-06: HTML 全文抓取使用 HTML Accept
+        let fetchResult = try await fetchData(
+            from: articleURL,
+            acceptHeader: "text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8"
+        )
         let data = fetchResult.data
-        guard let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
+        // P1-06: 按响应头 charset -> UTF-8 -> ISO-Latin-1 -> Windows-1252 顺序解码
+        guard let html = Self.decodeHTMLData(data, charsetHeader: fetchResult.responseCharset) else {
             throw FeedError.invalidEncoding
         }
 
@@ -206,19 +248,20 @@ enum FeedError: LocalizedError {
     case networkError(Error)
 
     var errorDescription: String? {
+        // P2-03: 面向用户的错误文案统一走本地化
         switch self {
         case .invalidURL:
-            return "无效的URL地址"
+            return L("error.feed.invalidURL")
         case .invalidResponse:
-            return "无效的服务器响应"
+            return L("error.feed.invalidResponse")
         case .httpError(let code):
-            return "HTTP错误: \(code)"
+            return String(format: L("error.feed.httpError"), code)
         case .parseError(let message):
-            return "解析错误: \(message)"
+            return String(format: L("error.feed.parseError"), message)
         case .invalidEncoding:
-            return "编码错误"
+            return L("error.feed.invalidEncoding")
         case .networkError(let error):
-            return "网络错误: \(error.localizedDescription)"
+            return String(format: L("error.feed.networkError"), error.localizedDescription)
         }
     }
 }

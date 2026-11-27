@@ -10,43 +10,33 @@ import SwiftUI
 @main
 struct LinguaDigestLiteApp: App {
     init() {
-        // 初始化通知服务
+        // P2-01: 冷启动不再弹窗请求权限，只检查现有授权状态并静默刷新
         setupNotifications()
     }
     
     var body: some Scene {
         WindowGroup {
             MainTabView()
-                .onReceive(NotificationCenter.default.publisher(for: .didTapReviewReminder)) { _ in
-                    // 用户点击了复习提醒通知，可以导航到复习页面
-                    print("用户点击了复习提醒通知")
-                }
         }
     }
     
-    /// 设置通知
+    /// P2-01: 冷启动只读取授权状态；仅在已授权且用户开启了提醒时重建每日定时通知。
+    /// 只有用户在设置页主动打开开关时才调用 requestAuthorization。
+    /// FIX-02: 直接调用 setDailyReviewReminderWithCount，即使旧版本丢失 pending 请求也能自恢复。
     private func setupNotifications() {
-        // 请求通知权限
-        NotificationService.shared.requestAuthorization { granted, error in
-            if granted {
-                print("通知权限已授予")
-                
-                // 如果用户已启用每日提醒，重新设置通知
-                if UserSettings.shared.reminderSettings.dailyReviewEnabled {
-                    let reviewCount = DatabaseManager.shared.fetchTodayReviewVocabulary(for: nil).count
-                    
-                    NotificationService.shared.setDailyReviewReminderWithCount(
-                        hour: UserSettings.shared.reminderSettings.reminderHour,
-                        minute: UserSettings.shared.reminderSettings.reminderMinute,
-                        enabled: true,
-                        reviewCount: reviewCount
-                    ) { success in
-                        print("每日提醒通知已设置: \(success)")
-                    }
-                }
-            } else {
-                print("通知权限未授予: \(error?.localizedDescription ?? "unknown")")
+        NotificationService.shared.checkAuthorizationStatus { status in
+            guard status == .authorized,
+                  UserSettings.shared.reminderSettings.dailyReviewEnabled else {
+                return
             }
+            let settings = UserSettings.shared.reminderSettings
+            let reviewCount = DatabaseManager.shared.fetchTodayReviewVocabulary(for: nil).count
+            NotificationService.shared.setDailyReviewReminderWithCount(
+                hour: settings.reminderHour,
+                minute: settings.reminderMinute,
+                enabled: true,
+                reviewCount: reviewCount
+            ) { _ in }
         }
     }
 }
@@ -89,6 +79,18 @@ struct MainTabView: View {
                     Label(L("tab.settings"), systemImage: "gearshape.fill")
                 }
                 .tag(3)
+        }
+        // P2-01: 点击复习提醒 → 切到生词本（Tab 2），刷新数据并自动进入复习
+        // FIX-03: 显式切回主线程，避免 @State/@Published 在非主线程更新
+        .onReceive(
+            NotificationCenter.default.publisher(for: .didTapReviewReminder)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
+            selectedTab = 2
+            vocabularyViewModel.reloadData()
+            if !vocabularyViewModel.todayReviewWords.isEmpty {
+                vocabularyViewModel.startReview()
+            }
         }
         .onChange(of: navigateToArticleId) { articleId in
             guard articleId != nil else { return }

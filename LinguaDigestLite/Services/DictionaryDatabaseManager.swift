@@ -12,6 +12,16 @@ import SQLite3
 class DictionaryDatabaseManager {
     static let shared = DictionaryDatabaseManager()
 
+    /// P0-03: SQLITE_TRANSIENT tells SQLite to copy the bound bytes before
+    /// sqlite3_step, so the temporary NSString bridge can never dangle.
+    private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// P0-03: all access to ecdictDb/customDb is serialized through this queue.
+    /// Public entry points wrap their work in `dbQueue.sync`; private
+    /// `...Unlocked` helpers never touch the queue and may call each other
+    /// freely without re-entrant deadlock.
+    private let dbQueue = DispatchQueue(label: "com.linguadigest.dictdb.queue")
+
     /// ECDICT 数据库是否已就绪
     private(set) var isInitialized: Bool = false
 
@@ -43,7 +53,7 @@ class DictionaryDatabaseManager {
         // 复制 ECDICT 从 bundle 到 Documents（首次启动）
         copyECDICTFromBundleIfNeeded()
 
-        // 打开数据库
+        // 打开数据库（init 阶段单线程，尚未有并发访问）
         openECDICTDatabase()
         openCustomDatabase()
 
@@ -51,6 +61,40 @@ class DictionaryDatabaseManager {
         if isInitialized {
             updateEntryCount()
         }
+    }
+
+    // MARK: - 通用安全绑定/读取辅助（P0-03）
+
+    /// Bind a string, binding SQL NULL when `value` is nil. Uses SQLITE_TRANSIENT
+    /// so the bridged UTF8 buffer is copied before sqlite3_step.
+    private func bindText(_ stmt: OpaquePointer?, _ index: Int32, _ value: String?) {
+        guard let value = value else {
+            sqlite3_bind_null(stmt, index)
+            return
+        }
+        sqlite3_bind_text(stmt, index, (value as NSString).utf8String, -1, SQLITE_TRANSIENT)
+    }
+
+    /// Read a text column safely; returns nil for SQL NULL instead of feeding a
+    /// null pointer into String(cString:).
+    private func columnText(_ stmt: OpaquePointer?, _ index: Int32) -> String? {
+        guard let cString = sqlite3_column_text(stmt, index) else { return nil }
+        return String(cString: cString)
+    }
+
+    private func beginTransaction(_ database: OpaquePointer?) -> Bool {
+        guard let database = database else { return false }
+        return sqlite3_exec(database, "BEGIN TRANSACTION", nil, nil, nil) == SQLITE_OK
+    }
+
+    private func commitTransaction(_ database: OpaquePointer?) {
+        guard let database = database else { return }
+        sqlite3_exec(database, "COMMIT", nil, nil, nil)
+    }
+
+    private func rollbackTransaction(_ database: OpaquePointer?) {
+        guard let database = database else { return }
+        sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
     }
 
     // MARK: - 数据库操作
@@ -62,7 +106,6 @@ class DictionaryDatabaseManager {
             return
         }
 
-        // 如果 Documents 中不存在，直接复制
         guard FileManager.default.fileExists(atPath: ecdictDbPath) else {
             do {
                 try FileManager.default.copyItem(atPath: bundlePath, toPath: ecdictDbPath)
@@ -73,7 +116,6 @@ class DictionaryDatabaseManager {
             return
         }
 
-        // Documents 中已存在，校验是否有效（包含 stardict 表且有数据）
         var checkDb: OpaquePointer?
         if sqlite3_open(ecdictDbPath, &checkDb) == SQLITE_OK {
             var stmt: OpaquePointer?
@@ -91,7 +133,6 @@ class DictionaryDatabaseManager {
             sqlite3_close(db)
         }
 
-        // Documents 中的文件无效，删除后重新复制
         print("Documents 中的 ECDICT 数据库无效，重新复制")
         try? FileManager.default.removeItem(atPath: ecdictDbPath)
         do {
@@ -110,7 +151,7 @@ class DictionaryDatabaseManager {
         }
 
         if sqlite3_open(ecdictDbPath, &ecdictDb) == SQLITE_OK {
-            print("ECDICT 数据库已打开，词条数: \(ecdictEntryCount)")
+            print("ECDICT 数据库已打开，词条数: \(ecdictEntryCountUnlocked())")
         } else {
             print("无法打开 ECDICT 数据库")
             if let db = ecdictDb {
@@ -168,11 +209,15 @@ class DictionaryDatabaseManager {
 
     /// ECDICT 是否可用
     var isECDICTAvailable: Bool {
-        return ecdictDb != nil
+        dbQueue.sync { ecdictDb != nil }
     }
 
     /// ECDICT 词条数量
     var ecdictEntryCount: Int {
+        dbQueue.sync { ecdictEntryCountUnlocked() }
+    }
+
+    private func ecdictEntryCountUnlocked() -> Int {
         guard let database = ecdictDb else { return 0 }
         var statement: OpaquePointer?
         let query = "SELECT COUNT(*) FROM stardict"
@@ -187,15 +232,15 @@ class DictionaryDatabaseManager {
         return 0
     }
 
-    /// 更新词条总数
+    /// 更新词条总数（仅在 init 单线程阶段调用）
     private func updateEntryCount() {
-        entryCount = ecdictEntryCount
+        entryCount = ecdictEntryCountUnlocked()
     }
 
     // MARK: - ECDICT 查询
 
     /// 从 ECDICT 查询单词（支持一词多义，按词性分组）
-    private func queryECDICT(word: String) -> [DictionaryEntry] {
+    private func queryECDICTUnlocked(word: String) -> [DictionaryEntry] {
         guard let database = ecdictDb else { return [] }
 
         let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -207,21 +252,19 @@ class DictionaryDatabaseManager {
 
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(database, querySQL, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (normalizedWord as NSString).utf8String, -1, nil)
+            bindText(stmt, 1, normalizedWord)
 
             while sqlite3_step(stmt) == SQLITE_ROW {
-                let word = String(cString: sqlite3_column_text(stmt, 0))
-                let phonetic = sqlite3_column_text(stmt, 1).map { String(cString: $0) }
-                let englishDefRaw = sqlite3_column_text(stmt, 2).map { String(cString: $0) }
-                let translation = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-                let pos = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
+                let entryWord = columnText(stmt, 0) ?? normalizedWord
+                let phonetic = columnText(stmt, 1)
+                let englishDefRaw = columnText(stmt, 2)
+                let translation = columnText(stmt, 3)
+                let pos = columnText(stmt, 4)
                 let collins = Int(sqlite3_column_int(stmt, 5))
-                let oxford = Int(sqlite3_column_int(stmt, 6))
-                let tag = sqlite3_column_text(stmt, 7).map { String(cString: $0) }
+                let tag = columnText(stmt, 7)
 
                 guard let translationText = translation, !translationText.isEmpty else { continue }
 
-                // 解析英文释义（以 \n 分隔多条，合并为完整字符串）
                 let englishDefinition: String? = englishDefRaw.flatMap { raw in
                     let normalized = raw.replacingOccurrences(of: "\\n", with: "\n")
                     let parts = normalized.components(separatedBy: "\n")
@@ -230,19 +273,23 @@ class DictionaryDatabaseManager {
                     return parts.isEmpty ? nil : parts.joined(separator: "\n")
                 }
 
-                // translation 字段以 \n 分隔多个释义（存储为字面两个字符 '\' + 'n'，需先替换为真实换行）
                 let normalizedTranslation = translationText.replacingOccurrences(of: "\\n", with: "\n")
                 let definitions = normalizedTranslation.components(separatedBy: "\n")
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
 
+                // P0-03: normalize the DB pos field, then prefer the POS
+                // extracted from this very definition line. ECDICT's `pos`
+                // column is often "" or "n:80/v:20", which used to shadow the
+                // accurate per-line value.
+                let normalizedDbPos = parseECDICTPrimaryPOS(pos)
+
                 for def in definitions {
-                    // 从释义文本中提取词性前缀（如 "n. 苹果" → pos="noun", def="苹果"）
                     let (extractedPos, cleanDef) = extractPOSFromDefinition(def)
-                    let finalPos = pos ?? extractedPos
+                    let finalPos = extractedPos ?? normalizedDbPos
 
                     results.append(DictionaryEntry(
-                        word: word,
+                        word: entryWord,
                         phoneticUS: phonetic,
                         phoneticUK: nil,
                         partOfSpeech: finalPos,
@@ -261,11 +308,44 @@ class DictionaryDatabaseManager {
         return results
     }
 
+    /// 解析 ECDICT 的 pos 字段：忽略空串，解析 "n:80/v:20" 取占比最高的主词性
+    private func parseECDICTPrimaryPOS(_ raw: String?) -> String? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+
+        let posMap: [String: String] = [
+            "n": "noun", "noun": "noun",
+            "v": "verb", "vt": "verb", "vi": "verb", "verb": "verb",
+            "a": "adjective", "adj": "adjective", "adjective": "adjective",
+            "ad": "adverb", "adv": "adverb", "adverb": "adverb",
+            "prep": "preposition", "conj": "conjunction", "pron": "pronoun",
+            "int": "interjection", "det": "determiner", "num": "numeral",
+            "art": "article", "aux": "verb"
+        ]
+
+        let segments = raw.components(separatedBy: "/")
+        var bestPos: String?
+        var bestFreq = -1
+        for segment in segments {
+            let parts = segment.components(separatedBy: ":")
+            let key = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let freq = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+            if freq > bestFreq, let mapped = posMap[key] {
+                bestFreq = freq
+                bestPos = mapped
+            }
+        }
+
+        if bestPos == nil, let mapped = posMap[raw.lowercased()] {
+            return mapped
+        }
+        return bestPos
+    }
+
     /// 从释义文本中提取词性前缀，返回 (词性, 清理后的释义)
     private func extractPOSFromDefinition(_ def: String) -> (pos: String?, cleanDef: String) {
         let trimmed = def.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // 处理 [计]、[医]、[网络]、[电] 等标签前缀
         if trimmed.hasPrefix("[") {
             if let closeBracket = trimmed.firstIndex(of: "]") {
                 let tag = String(trimmed[trimmed.index(after: trimmed.startIndex)..<closeBracket])
@@ -289,7 +369,6 @@ class DictionaryDatabaseManager {
             }
         }
 
-        // 处理 n.、vi.、vt.、a.、adv.、prep.、conj.、pron.、det.、int. 等词性前缀
         let posPatterns: [(prefix: String, pos: String)] = [
             ("adv.", "adverb"), ("adj.", "adjective"), ("prep.", "preposition"),
             ("conj.", "conjunction"), ("pron.", "pronoun"), ("det.", "determiner"),
@@ -309,49 +388,71 @@ class DictionaryDatabaseManager {
 
     // MARK: - 统一查询接口
 
-    /// 查询单词的所有释义（ECDICT + 自定义词条）
-    func queryAllEntries(word: String) -> [DictionaryEntry] {
-        let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    /// 自定义词条查询（不含队列，供 queryAllEntries 在同队列内调用）
+    private func queryCustomEntriesUnlocked(word: String) -> [DictionaryEntry] {
+        guard let database = customDb else { return [] }
+
         var results: [DictionaryEntry] = []
+        let querySQL = """
+        SELECT w.word, w.phonetic, w.frequency, w.level, d.pos, d.definition, d.example
+        FROM words w
+        INNER JOIN definitions d ON d.word_id = w.id
+        WHERE w.word = ?
+        ORDER BY d.id ASC
+        """
 
-        // 查询 ECDICT
-        results = queryECDICT(word: normalizedWord)
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(database, querySQL, -1, &stmt, nil) == SQLITE_OK {
+            bindText(stmt, 1, word)
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let entryWord = columnText(stmt, 0) ?? word
+                let phonetic = columnText(stmt, 1)
+                let frequency = Int(sqlite3_column_int(stmt, 2))
+                let level = columnText(stmt, 3)
+                let pos = columnText(stmt, 4)
+                let definition = columnText(stmt, 5) ?? ""
+                let example = columnText(stmt, 6)
 
-        // 查询自定义词条
-        if let database = customDb {
-            let querySQL = """
-            SELECT w.word, w.phonetic, w.frequency, w.level, d.pos, d.definition, d.example
-            FROM words w
-            INNER JOIN definitions d ON d.word_id = w.id
-            WHERE w.word = ?
-            ORDER BY d.id ASC
-            """
-
-            var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(database, querySQL, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_text(stmt, 1, (normalizedWord as NSString).utf8String, -1, nil)
-
-                while sqlite3_step(stmt) == SQLITE_ROW {
-                    let word = String(cString: sqlite3_column_text(stmt, 0))
-                    let phonetic = sqlite3_column_text(stmt, 1).map { String(cString: $0) }
-                    let frequency = Int(sqlite3_column_int(stmt, 2))
-                    let level = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-                    let pos = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
-                    let definition = String(cString: sqlite3_column_text(stmt, 5))
-                    let example = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
-
-                    results.append(DictionaryEntry(
-                        word: word, phoneticUS: phonetic, phoneticUK: nil,
-                        partOfSpeech: pos, definition: definition,
-                        definitionSimple: definition, example: example,
-                        frequency: frequency, level: level
-                    ))
-                }
-                sqlite3_finalize(stmt)
+                results.append(DictionaryEntry(
+                    word: entryWord, phoneticUS: phonetic, phoneticUK: nil,
+                    partOfSpeech: pos, definition: definition,
+                    definitionSimple: definition, example: example,
+                    frequency: frequency, level: level
+                ))
             }
+            sqlite3_finalize(stmt)
         }
 
         return results
+    }
+
+    /// 查询单词的所有释义（自定义词条优先，其次 ECDICT）
+    /// P1-08: 自定义词条排在 ECDICT 之前，保证 overwrite 模式真正覆盖——
+    /// getDefinition / queryEntry 取 first 时拿到的是用户自定义后的释义。
+    func queryAllEntries(word: String) -> [DictionaryEntry] {
+        let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        return dbQueue.sync {
+            let custom = queryCustomEntriesUnlocked(word: normalizedWord)
+            let ecdict = queryECDICTUnlocked(word: normalizedWord)
+
+            var results = custom
+            // 与自定义释义完全相同的 ECDICT 条目不再重复展示
+            var seenDefinitions: Set<String> = Set(
+                custom.compactMap { $0.definition }
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            )
+            for entry in ecdict {
+                if let def = entry.definition,
+                   seenDefinitions.contains(def.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    continue
+                }
+                results.append(entry)
+                if let def = entry.definition {
+                    seenDefinitions.insert(def.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            return results
+        }
     }
 
     /// 查询单词（兼容旧接口）
@@ -375,234 +476,264 @@ class DictionaryDatabaseManager {
     /// 检查单词是否存在
     func hasWord(word: String) -> Bool {
         let normalizedWord = word.lowercased()
-
-        // 检查 ECDICT
-        if let database = ecdictDb {
-            var statement: OpaquePointer?
-            let querySQL = "SELECT 1 FROM stardict WHERE word = ? LIMIT 1"
-            if sqlite3_prepare_v2(database, querySQL, -1, &statement, nil) == SQLITE_OK {
-                sqlite3_bind_text(statement, 1, (normalizedWord as NSString).utf8String, -1, nil)
-                let result = sqlite3_step(statement)
-                sqlite3_finalize(statement)
-                if result == SQLITE_ROW { return true }
+        return dbQueue.sync {
+            if let database = ecdictDb {
+                var statement: OpaquePointer?
+                let querySQL = "SELECT 1 FROM stardict WHERE word = ? LIMIT 1"
+                if sqlite3_prepare_v2(database, querySQL, -1, &statement, nil) == SQLITE_OK {
+                    bindText(statement, 1, normalizedWord)
+                    let result = sqlite3_step(statement)
+                    sqlite3_finalize(statement)
+                    if result == SQLITE_ROW { return true }
+                }
             }
-        }
 
-        // 检查自定义词条
-        if let database = customDb {
-            var statement: OpaquePointer?
-            let querySQL = "SELECT 1 FROM words WHERE word = ? LIMIT 1"
-            if sqlite3_prepare_v2(database, querySQL, -1, &statement, nil) == SQLITE_OK {
-                sqlite3_bind_text(statement, 1, (normalizedWord as NSString).utf8String, -1, nil)
-                let result = sqlite3_step(statement)
-                sqlite3_finalize(statement)
-                return result == SQLITE_ROW
+            if let database = customDb {
+                var statement: OpaquePointer?
+                let querySQL = "SELECT 1 FROM words WHERE word = ? LIMIT 1"
+                if sqlite3_prepare_v2(database, querySQL, -1, &statement, nil) == SQLITE_OK {
+                    bindText(statement, 1, normalizedWord)
+                    let result = sqlite3_step(statement)
+                    sqlite3_finalize(statement)
+                    return result == SQLITE_ROW
+                }
             }
-        }
 
-        return false
+            return false
+        }
     }
 
     // MARK: - 自定义词条操作
 
-    /// 添加自定义词条
+    /// 插入单条自定义词条（不含事务，供批量导入/更新在同事务内复用）
     @discardableResult
-    func addCustomEntry(word: String, phonetic: String?, pos: String?, definition: String, example: String?) -> Bool {
+    private func addCustomEntryUnlocked(word: String, phonetic: String?, pos: String?, definition: String, example: String?) -> Bool {
         guard let database = customDb else { return false }
 
         let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedWord.isEmpty else { return false }
 
-        sqlite3_exec(database, "BEGIN TRANSACTION", nil, nil, nil)
-
-        // 插入 word
         var stmt: OpaquePointer?
         let insertSQL = "INSERT OR IGNORE INTO words (word, phonetic, source) VALUES (?, ?, 'custom')"
-        if sqlite3_prepare_v2(database, insertSQL, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (normalizedWord as NSString).utf8String, -1, nil)
-            if let phonetic = phonetic {
-                sqlite3_bind_text(stmt, 2, (phonetic as NSString).utf8String, -1, nil)
-            } else {
-                sqlite3_bind_text(stmt, 2, nil, -1, nil)
-            }
-            sqlite3_step(stmt)
-            sqlite3_finalize(stmt)
-        }
+        guard sqlite3_prepare_v2(database, insertSQL, -1, &stmt, nil) == SQLITE_OK else { return false }
+        bindText(stmt, 1, normalizedWord)
+        bindText(stmt, 2, phonetic)
+        let insertOk = sqlite3_step(stmt) == SQLITE_DONE
+        sqlite3_finalize(stmt)
+        guard insertOk else { return false }
 
-        // 获取 word_id
-        let selectSQL = "SELECT id FROM words WHERE word = ? AND source = 'custom' LIMIT 1"
         var wordId: Int64 = 0
+        let selectSQL = "SELECT id FROM words WHERE word = ? AND source = 'custom' LIMIT 1"
         if sqlite3_prepare_v2(database, selectSQL, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (normalizedWord as NSString).utf8String, -1, nil)
+            bindText(stmt, 1, normalizedWord)
             if sqlite3_step(stmt) == SQLITE_ROW {
                 wordId = sqlite3_column_int64(stmt, 0)
             }
             sqlite3_finalize(stmt)
         }
+        guard wordId > 0 else { return false }
 
-        // 插入 definition
-        if wordId > 0 {
-            let defSQL = "INSERT INTO definitions (word_id, pos, definition, example) VALUES (?, ?, ?, ?)"
-            if sqlite3_prepare_v2(database, defSQL, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_int64(stmt, 1, wordId)
-                if let pos = pos {
-                    sqlite3_bind_text(stmt, 2, (pos as NSString).utf8String, -1, nil)
-                } else {
-                    sqlite3_bind_text(stmt, 2, nil, -1, nil)
-                }
-                sqlite3_bind_text(stmt, 3, (definition as NSString).utf8String, -1, nil)
-                if let example = example {
-                    sqlite3_bind_text(stmt, 4, (example as NSString).utf8String, -1, nil)
-                } else {
-                    sqlite3_bind_text(stmt, 4, nil, -1, nil)
-                }
-                sqlite3_step(stmt)
-                sqlite3_finalize(stmt)
+        let defSQL = "INSERT INTO definitions (word_id, pos, definition, example) VALUES (?, ?, ?, ?)"
+        guard sqlite3_prepare_v2(database, defSQL, -1, &stmt, nil) == SQLITE_OK else { return false }
+        sqlite3_bind_int64(stmt, 1, wordId)
+        bindText(stmt, 2, pos)
+        bindText(stmt, 3, definition)
+        bindText(stmt, 4, example)
+        let defOk = sqlite3_step(stmt) == SQLITE_DONE
+        sqlite3_finalize(stmt)
+        return defOk
+    }
+
+    /// 添加自定义词条
+    @discardableResult
+    func addCustomEntry(word: String, phonetic: String?, pos: String?, definition: String, example: String?) -> Bool {
+        dbQueue.sync {
+            guard let database = customDb else { return false }
+            guard beginTransaction(database) else { return false }
+            let ok = addCustomEntryUnlocked(
+                word: word, phonetic: phonetic, pos: pos,
+                definition: definition, example: example
+            )
+            if ok {
+                commitTransaction(database)
+            } else {
+                rollbackTransaction(database)
             }
+            return ok
         }
-
-        sqlite3_exec(database, "COMMIT", nil, nil, nil)
-        return wordId > 0
     }
 
     /// 更新自定义词条
     @discardableResult
     func updateCustomEntry(word: String, phonetic: String?, pos: String?, definition: String, example: String?) -> Bool {
-        guard let database = customDb else { return false }
+        dbQueue.sync {
+            guard let database = customDb else { return false }
+            let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard beginTransaction(database) else { return false }
 
-        let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-
-        sqlite3_exec(database, "BEGIN TRANSACTION", nil, nil, nil)
-
-        var stmt: OpaquePointer?
-        let findSQL = "SELECT id FROM words WHERE word = ? AND source = 'custom' LIMIT 1"
-        var wordId: Int64 = 0
-
-        if sqlite3_prepare_v2(database, findSQL, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (normalizedWord as NSString).utf8String, -1, nil)
-            if sqlite3_step(stmt) == SQLITE_ROW {
-                wordId = sqlite3_column_int64(stmt, 0)
-            }
-            sqlite3_finalize(stmt)
-        }
-
-        if wordId > 0 {
-            sqlite3_exec(database, "DELETE FROM definitions WHERE word_id = \(wordId)", nil, nil, nil)
-            if let phonetic = phonetic {
-                let updateSQL = "UPDATE words SET phonetic = ? WHERE id = \(wordId)"
-                if sqlite3_prepare_v2(database, updateSQL, -1, &stmt, nil) == SQLITE_OK {
-                    sqlite3_bind_text(stmt, 1, (phonetic as NSString).utf8String, -1, nil)
-                    sqlite3_step(stmt)
-                    sqlite3_finalize(stmt)
+            var wordId: Int64 = 0
+            var stmt: OpaquePointer?
+            let findSQL = "SELECT id FROM words WHERE word = ? AND source = 'custom' LIMIT 1"
+            if sqlite3_prepare_v2(database, findSQL, -1, &stmt, nil) == SQLITE_OK {
+                bindText(stmt, 1, normalizedWord)
+                if sqlite3_step(stmt) == SQLITE_ROW {
+                    wordId = sqlite3_column_int64(stmt, 0)
                 }
-            }
-            let defSQL = "INSERT INTO definitions (word_id, pos, definition, example) VALUES (?, ?, ?, ?)"
-            if sqlite3_prepare_v2(database, defSQL, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_int64(stmt, 1, wordId)
-                if let pos = pos {
-                    sqlite3_bind_text(stmt, 2, (pos as NSString).utf8String, -1, nil)
-                } else {
-                    sqlite3_bind_text(stmt, 2, nil, -1, nil)
-                }
-                sqlite3_bind_text(stmt, 3, (definition as NSString).utf8String, -1, nil)
-                if let example = example {
-                    sqlite3_bind_text(stmt, 4, (example as NSString).utf8String, -1, nil)
-                } else {
-                    sqlite3_bind_text(stmt, 4, nil, -1, nil)
-                }
-                sqlite3_step(stmt)
                 sqlite3_finalize(stmt)
             }
-        } else {
-            sqlite3_exec(database, "COMMIT", nil, nil, nil)
-            return addCustomEntry(word: word, phonetic: phonetic, pos: pos, definition: definition, example: example)
-        }
 
-        sqlite3_exec(database, "COMMIT", nil, nil, nil)
-        return true
+            var ok = true
+            if wordId > 0 {
+                let delSQL = "DELETE FROM definitions WHERE word_id = ?"
+                if sqlite3_prepare_v2(database, delSQL, -1, &stmt, nil) == SQLITE_OK {
+                    sqlite3_bind_int64(stmt, 1, wordId)
+                    ok = sqlite3_step(stmt) == SQLITE_DONE
+                    sqlite3_finalize(stmt)
+                } else {
+                    ok = false
+                }
+
+                if ok {
+                    let updateSQL = "UPDATE words SET phonetic = ? WHERE id = ?"
+                    if sqlite3_prepare_v2(database, updateSQL, -1, &stmt, nil) == SQLITE_OK {
+                        bindText(stmt, 1, phonetic)
+                        sqlite3_bind_int64(stmt, 2, wordId)
+                        ok = sqlite3_step(stmt) == SQLITE_DONE
+                        sqlite3_finalize(stmt)
+                    } else {
+                        ok = false
+                    }
+                }
+
+                if ok {
+                    let defSQL = "INSERT INTO definitions (word_id, pos, definition, example) VALUES (?, ?, ?, ?)"
+                    if sqlite3_prepare_v2(database, defSQL, -1, &stmt, nil) == SQLITE_OK {
+                        sqlite3_bind_int64(stmt, 1, wordId)
+                        bindText(stmt, 2, pos)
+                        bindText(stmt, 3, definition)
+                        bindText(stmt, 4, example)
+                        ok = sqlite3_step(stmt) == SQLITE_DONE
+                        sqlite3_finalize(stmt)
+                    } else {
+                        ok = false
+                    }
+                }
+            } else {
+                // 复用同一事务，避免原本 COMMIT 后再开新事务造成的嵌套/重复提交
+                ok = addCustomEntryUnlocked(
+                    word: word, phonetic: phonetic, pos: pos,
+                    definition: definition, example: example
+                )
+            }
+
+            if ok {
+                commitTransaction(database)
+            } else {
+                rollbackTransaction(database)
+            }
+            return ok
+        }
     }
 
     /// 获取自定义词条数量
     func getCustomEntryCount() -> Int {
-        guard let database = customDb else { return 0 }
+        dbQueue.sync {
+            guard let database = customDb else { return 0 }
 
-        var statement: OpaquePointer?
-        let query = "SELECT COUNT(*) FROM words"
-
-        if sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK {
-            if sqlite3_step(statement) == SQLITE_ROW {
-                let count = Int(sqlite3_column_int(statement, 0))
+            var statement: OpaquePointer?
+            let query = "SELECT COUNT(*) FROM words"
+            if sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK {
+                if sqlite3_step(statement) == SQLITE_ROW {
+                    let count = Int(sqlite3_column_int(statement, 0))
+                    sqlite3_finalize(statement)
+                    return count
+                }
                 sqlite3_finalize(statement)
-                return count
             }
-            sqlite3_finalize(statement)
+            return 0
         }
-
-        return 0
     }
 
     /// 清除自定义词条
     func clearCustomEntries() {
-        guard let database = customDb else { return }
-
-        sqlite3_exec(database, "BEGIN TRANSACTION", nil, nil, nil)
-        sqlite3_exec(database, "DELETE FROM definitions", nil, nil, nil)
-        sqlite3_exec(database, "DELETE FROM words", nil, nil, nil)
-        sqlite3_exec(database, "COMMIT", nil, nil, nil)
+        dbQueue.sync {
+            guard let database = customDb else { return }
+            guard beginTransaction(database) else { return }
+            let ok1 = sqlite3_exec(database, "DELETE FROM definitions", nil, nil, nil) == SQLITE_OK
+            let ok2 = sqlite3_exec(database, "DELETE FROM words", nil, nil, nil) == SQLITE_OK
+            if ok1 && ok2 {
+                commitTransaction(database)
+            } else {
+                rollbackTransaction(database)
+            }
+        }
     }
 
     /// 查询所有自定义词条
     func queryAllCustomEntries() -> [DictionaryEntry] {
-        guard let database = customDb else { return [] }
+        dbQueue.sync {
+            guard let database = customDb else { return [] }
 
-        var results: [DictionaryEntry] = []
+            var results: [DictionaryEntry] = []
+            let querySQL = """
+            SELECT w.word, w.phonetic, w.frequency, w.level, d.pos, d.definition, d.example
+            FROM words w
+            INNER JOIN definitions d ON d.word_id = w.id
+            ORDER BY w.word, d.id ASC
+            """
 
-        let querySQL = """
-        SELECT w.word, w.phonetic, w.frequency, w.level, d.pos, d.definition, d.example
-        FROM words w
-        INNER JOIN definitions d ON d.word_id = w.id
-        ORDER BY w.word, d.id ASC
-        """
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(database, querySQL, -1, &stmt, nil) == SQLITE_OK {
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    let entryWord = columnText(stmt, 0) ?? ""
+                    let phonetic = columnText(stmt, 1)
+                    let frequency = Int(sqlite3_column_int(stmt, 2))
+                    let level = columnText(stmt, 3)
+                    let pos = columnText(stmt, 4)
+                    let definition = columnText(stmt, 5) ?? ""
+                    let example = columnText(stmt, 6)
 
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(database, querySQL, -1, &stmt, nil) == SQLITE_OK {
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                let word = String(cString: sqlite3_column_text(stmt, 0))
-                let phonetic = sqlite3_column_text(stmt, 1).map { String(cString: $0) }
-                let frequency = Int(sqlite3_column_int(stmt, 2))
-                let level = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-                let pos = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
-                let definition = String(cString: sqlite3_column_text(stmt, 5))
-                let example = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
-
-                results.append(DictionaryEntry(
-                    word: word, phoneticUS: phonetic, phoneticUK: nil,
-                    partOfSpeech: pos, definition: definition,
-                    definitionSimple: definition, example: example,
-                    frequency: frequency, level: level
-                ))
+                    results.append(DictionaryEntry(
+                        word: entryWord, phoneticUS: phonetic, phoneticUK: nil,
+                        partOfSpeech: pos, definition: definition,
+                        definitionSimple: definition, example: example,
+                        frequency: frequency, level: level
+                    ))
+                }
+                sqlite3_finalize(stmt)
             }
-            sqlite3_finalize(stmt)
-        }
 
-        return results
+            return results
+        }
     }
 
-    /// 批量导入自定义词条
+    /// 批量导入自定义词条（P0-03: 单次事务，不再嵌套 BEGIN/COMMIT）
     func importCustomEntries(_ entries: [DictionaryEntry]) {
-        guard let database = customDb else { return }
+        dbQueue.sync {
+            guard let database = customDb else { return }
+            guard beginTransaction(database) else { return }
 
-        sqlite3_exec(database, "BEGIN TRANSACTION", nil, nil, nil)
+            var ok = true
+            for entry in entries {
+                let added = addCustomEntryUnlocked(
+                    word: entry.word,
+                    phonetic: entry.phoneticUS,
+                    pos: entry.partOfSpeech,
+                    definition: entry.definition ?? "",
+                    example: entry.example
+                )
+                if !added {
+                    ok = false
+                    break
+                }
+            }
 
-        for entry in entries {
-            addCustomEntry(
-                word: entry.word, phonetic: entry.phoneticUS,
-                pos: entry.partOfSpeech, definition: entry.definition ?? "",
-                example: entry.example
-            )
+            if ok {
+                commitTransaction(database)
+            } else {
+                rollbackTransaction(database)
+            }
         }
-
-        sqlite3_exec(database, "COMMIT", nil, nil, nil)
     }
 
     // MARK: - 兼容旧接口
@@ -620,29 +751,38 @@ class DictionaryDatabaseManager {
         return []
     }
 
-    /// 重新初始化数据库
+    /// 重新初始化数据库（P0-03: 只重建 customDb，保留 ECDICT 连接）
     func reinitializeDatabase() {
-        closeDatabases()
-        try? FileManager.default.removeItem(atPath: customDbPath)
-        openCustomDatabase()
+        dbQueue.sync {
+            if let db = customDb {
+                sqlite3_close(db)
+                customDb = nil
+            }
+            try? FileManager.default.removeItem(atPath: customDbPath)
+            openCustomDatabase()
+            entryCount = ecdictEntryCountUnlocked()
+        }
     }
 
     // MARK: - 关闭
 
     /// 关闭所有数据库
     func closeDatabases() {
-        if let db = ecdictDb {
-            sqlite3_close(db)
-            ecdictDb = nil
-        }
-        if let db = customDb {
-            sqlite3_close(db)
-            customDb = nil
+        dbQueue.sync {
+            if let db = ecdictDb {
+                sqlite3_close(db)
+                ecdictDb = nil
+            }
+            if let db = customDb {
+                sqlite3_close(db)
+                customDb = nil
+            }
         }
     }
 
     /// 获取数据库信息
     func getDatabaseInfo() -> (path: String, totalEntries: Int, ecdictEntries: Int, customEntries: Int) {
+        // 不在此处再套 dbQueue.sync，避免与 ecdictEntryCount / getCustomEntryCount 重入
         let ecdictCount = ecdictEntryCount
         let customCount = getCustomEntryCount()
         return (ecdictDbPath, ecdictCount + customCount, ecdictCount, customCount)

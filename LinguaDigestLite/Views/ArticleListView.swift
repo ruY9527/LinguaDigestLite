@@ -18,7 +18,12 @@ struct ArticleListView: View {
     @State private var selectedArticle: Article?
     @State private var showingReader: Bool = false
     @State private var showingSourceInfoArticle: Article? = nil  // 当前显示来源信息的文章
-    @State private var sourceInfoPosition: CGPoint = .zero  // 来源信息卡片位置
+    @State private var showingArticleMissingAlert: Bool = false  // P1-09: 跳转目标已被删除
+
+    /// P2-02: Feed 字典，O(1) 查找文章所属源；清理未使用的 sourceInfoPosition
+    private var feedsById: [UUID: Feed] {
+        Dictionary(uniqueKeysWithValues: feedViewModel.feeds.map { ($0.id, $0) })
+    }
 
     var body: some View {
         NavigationStack {
@@ -41,19 +46,32 @@ struct ArticleListView: View {
             .onChange(of: searchText) { newValue in
                 viewModel.searchArticles(query: newValue)
             }
+            // P2-02: 下拉先拉取 RSS 再刷新本地列表；回主线程刷新 @Published 状态
             .refreshable {
-                viewModel.loadArticles()
+                await feedViewModel.refreshAllFeeds(force: true)
+                await MainActor.run {
+                    viewModel.loadArticles()
+                }
             }
-            .sheet(isPresented: $showingReader) {
+            // P2-02: 关闭阅读器后刷新已读/收藏状态
+            .sheet(isPresented: $showingReader, onDismiss: {
+                viewModel.loadArticles()
+            }) {
                 if let article = selectedArticle {
                     ReaderView(article: article)
                 }
             }
+            .alert(L("alert.articleMissing"), isPresented: $showingArticleMissingAlert) {
+                Button(L("common.ok"), role: .cancel) {}
+            }
             .onChange(of: navigateToArticleId) { articleId in
                 guard let articleId else { return }
-                if let article = viewModel.articles.first(where: { $0.id == articleId }) {
+                // P1-09: 按 ID 直接查库，绕过当前筛选/搜索状态；查不到说明文章已被清理删除。
+                if let article = DatabaseManager.shared.fetchArticle(by: articleId) {
                     selectedArticle = article
                     showingReader = true
+                } else {
+                    showingArticleMissingAlert = true
                 }
                 navigateToArticleId = nil
             }
@@ -92,11 +110,13 @@ struct ArticleListView: View {
 
             Spacer()
 
-            // 刷新按钮
+            // 刷新按钮（FIX-04: 与下拉刷新一致，强制拉取并在主线程刷新列表）
             Button {
                 Task {
-                    await feedViewModel.refreshAllFeeds()
-                    viewModel.loadArticles()
+                    await feedViewModel.refreshAllFeeds(force: true)
+                    await MainActor.run {
+                        viewModel.loadArticles()
+                    }
                 }
             } label: {
                 Image(systemName: "arrow.clockwise")
@@ -130,7 +150,7 @@ struct ArticleListView: View {
                                         showingSourceInfoArticle = nil  // 关闭
                                     } else {
                                         showingSourceInfoArticle = article  // 打开
-                                        sourceInfoPosition = position
+                                        _ = position  // P2-02: 位置仅用于动画占位，不再缓存
                                     }
                                 }
                             }
@@ -228,7 +248,7 @@ struct ArticleListView: View {
                             }
                             
                             // 发布时间
-                            InfoRow(icon: "calendar", label: L("source.published"), value: formatPublishedDate(article.publishedAt))
+                            InfoRow(icon: "calendar", label: L("source.published"), value: formatPublishedDate(article))
                             
                             // 同步时间
                             InfoRow(icon: "clock.arrow.circlepath", label: L("source.synced"), value: getSyncTimeDescription(article))
@@ -317,29 +337,36 @@ struct ArticleListView: View {
         return L("source.unknown")
     }
 
-    /// 获取文章对应的Feed
+    /// 获取文章对应的Feed（P2-02: O(1) 字典查找）
     private func getFeedForArticle(_ article: Article) -> Feed? {
-        if let feedId = article.feedId {
-            return feedViewModel.feeds.first { $0.id == feedId }
-        }
-        return nil
+        guard let feedId = article.feedId else { return nil }
+        return feedsById[feedId]
     }
     
-    /// 获取同步时间描述
+    /// 获取同步时间描述（P2-02: 复用静态 Formatter）
     private func getSyncTimeDescription(_ article: Article) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: article.fetchedAt, relativeTo: Date())
+        Self.relativeFormatter.localizedString(for: article.fetchedAt, relativeTo: Date())
     }
-    
-    /// 格式化发布日期（为空时回退到当前时间）
-    private func formatPublishedDate(_ date: Date?) -> String {
-        let effectiveDate = date ?? Date()
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM/dd HH:mm"
-        formatter.locale = Locale(identifier: "zh_Hans_CN")
+
+    /// P2-02: 格式化发布日期，为空时回退到 fetchedAt，使用系统当前 Locale
+    private func formatPublishedDate(_ article: Article) -> String {
+        let effectiveDate = article.publishedAt ?? article.fetchedAt
+        let formatter = Self.shortDateFormatter
         return formatter.string(from: effectiveDate)
     }
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .abbreviated
+        return f
+    }()
+
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM/dd HH:mm"
+        f.locale = Locale.current
+        return f
+    }()
     
     /// 提取URL主机名
     private func extractHost(from urlString: String) -> String {

@@ -100,15 +100,9 @@ struct DictionaryExportSheet: View {
         if let fileURL = DictionaryImportService.shared.exportCustomDictionary(format: selectedFormat) {
             isExporting = false
 
-            // 分享文件
-            let activityVC = UIActivityViewController(
-                activityItems: [fileURL],
-                applicationActivities: nil
-            )
-
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                let rootViewController = windowScene.windows.first?.rootViewController
-                rootViewController?.present(activityVC, animated: true) {
+            // P1-08: 用最顶层控制器弹出，避免当前 Sheet 遮挡；iPad 自动配置 Popover
+            UIApplication.shared.presentShareSheet([fileURL]) {
+                DispatchQueue.main.async {
                     dismiss()
                 }
             }

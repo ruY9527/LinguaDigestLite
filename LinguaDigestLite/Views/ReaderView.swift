@@ -17,6 +17,7 @@ struct ReaderView: View {
 
     @StateObject private var viewModel: ReaderViewModel
     @StateObject private var textTranslationViewModel = TextTranslationViewModel()
+    @ObservedObject private var userSettings = UserSettings.shared
     @Environment(\.dismiss) private var dismiss
 
     init(article: Article) {
@@ -100,6 +101,9 @@ struct ReaderView: View {
             .onAppear {
                 viewModel.markAsRead()
             }
+            .onDisappear {
+                viewModel.stopSpeaking()
+            }
             .sheet(isPresented: $viewModel.showingSystemDictionarySheet, onDismiss: {
                 viewModel.closeWordDefinition()
             }) {
@@ -153,7 +157,7 @@ struct ReaderView: View {
                                 articleHeader
                                 Text(FeedService.cleanHTMLContent(summary))
                                     .font(.body)
-                                    .foregroundColor(Color(hex: UserSettings.shared.readingSettings.theme.textColor))
+                                    .foregroundColor(Color(hex: theme.textColor))
                                     .multilineTextAlignment(.leading)
                                 Spacer(minLength: 100)
                             }
@@ -185,7 +189,7 @@ struct ReaderView: View {
                         articleBodyCard
                     }
                     .frame(maxWidth: 760)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, userSettings.readingSettings.marginSize)
                     .padding(.top, 18)
                     .padding(.bottom, viewModel.isSpeaking ? 120 : 40)
                 }
@@ -208,14 +212,14 @@ struct ReaderView: View {
 
             Text(L("help.doubleTap"))
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(Color(hex: theme.secondaryTextColor))
         }
         .padding(20)
         .background(
             LinearGradient(
                 colors: [
-                    Color.white.opacity(0.90),
-                    Color(hex: UserSettings.shared.readingSettings.theme.backgroundColor).opacity(0.92)
+                    Color(hex: theme.cardBackgroundColor),
+                    Color(hex: theme.backgroundColor)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -223,7 +227,7 @@ struct ReaderView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24)
-                .stroke(Color.black.opacity(0.06), lineWidth: 1)
+                .stroke(Color(hex: theme.borderColor), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .shadow(color: Color.black.opacity(0.05), radius: 16, x: 0, y: 8)
@@ -233,17 +237,17 @@ struct ReaderView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L("card.summary"))
                 .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(Color(hex: theme.secondaryTextColor))
             Text(summary)
                 .font(.body)
-                .foregroundColor(Color(hex: UserSettings.shared.readingSettings.theme.textColor))
+                .foregroundColor(Color(hex: theme.textColor))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18)
-        .background(Color(UIColor.secondarySystemBackground))
+        .background(Color(hex: theme.cardBackgroundColor))
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.black.opacity(0.05), lineWidth: 1)
+                .stroke(Color(hex: theme.borderColor), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 18))
     }
@@ -251,12 +255,14 @@ struct ReaderView: View {
     private var articleBodyCard: some View {
         ArticleReaderTextView(
             content: viewModel.content,
-            fontSize: UserSettings.shared.readingSettings.fontSize,
-            lineHeight: UserSettings.shared.readingSettings.lineHeight,
-            textColor: UIColor(hex: UserSettings.shared.readingSettings.theme.textColor),
+            fontSize: userSettings.readingSettings.fontSize,
+            lineHeight: userSettings.readingSettings.lineHeight,
+            paragraphSpacing: userSettings.readingSettings.paragraphSpacing,
+            fontName: userSettings.readingSettings.fontName,
+            textColor: UIColor(hex: theme.textColor),
             backgroundColor: UIColor.clear,
-            onWordDoubleTap: { word, position in
-                handleWordDoubleTap(word, position: position)
+            onWordDoubleTap: { word, position, characterIndex in
+                handleWordDoubleTap(word, position: position, characterIndex: characterIndex)
             },
             onCloseWordDefinition: {
                 viewModel.closeWordDefinition()
@@ -270,10 +276,10 @@ struct ReaderView: View {
             }
         )
         .padding(20)
-        .background(Color(UIColor.systemBackground).opacity(0.92))
+        .background(Color(hex: theme.cardBackgroundColor))
         .overlay(
             RoundedRectangle(cornerRadius: 24)
-                .stroke(Color.black.opacity(0.05), lineWidth: 1)
+                .stroke(Color(hex: theme.borderColor), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .shadow(color: Color.black.opacity(0.04), radius: 14, x: 0, y: 8)
@@ -284,7 +290,7 @@ struct ReaderView: View {
         Text(viewModel.article.title)
             .font(.title2)
             .fontWeight(.bold)
-            .foregroundColor(Color(hex: UserSettings.shared.readingSettings.theme.textColor))
+            .foregroundColor(Color(hex: theme.textColor))
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -296,10 +302,10 @@ struct ReaderView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(viewModel.sourceName.uppercased())
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(.blue)
+                        .foregroundColor(Color(hex: theme.textColor))
                     Text(viewModel.publishedDate)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(Color(hex: theme.secondaryTextColor))
                 }
 
                 Spacer()
@@ -312,11 +318,19 @@ struct ReaderView: View {
         }
     }
 
+    /// 当前阅读主题（跟随设置实时刷新）
+    private var theme: ReadingTheme {
+        userSettings.readingSettings.theme
+    }
+
+    /// 是否显示音标
+    private var showPhonetic: Bool {
+        userSettings.readingSettings.showPhonetic
+    }
+
     /// 主题背景色
     private var themeBackgroundColor: some View {
-        let theme = UserSettings.shared.readingSettings.theme
-
-        return Color(hex: theme.backgroundColor)
+        Color(hex: theme.backgroundColor)
             .ignoresSafeArea()
     }
 
@@ -337,15 +351,15 @@ struct ReaderView: View {
                     Text(L("status.speaking"))
                         .font(.caption)
 
-                    ProgressView(value: viewModel.currentReadingProgress ?? 0.0)
+                    ProgressView(value: viewModel.speakingProgress)
                         .progressViewStyle(.linear)
                         .frame(width: 100)
                 }
 
                 Button {
-                    viewModel.stopSpeaking()
+                    viewModel.togglePauseSpeaking()
                 } label: {
-                    Image(systemName: "pause.fill")
+                    Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
                         .font(.title2)
                 }
             }
@@ -413,6 +427,13 @@ struct ReaderView: View {
                 Text(word)
                     .font(.title2)
                     .fontWeight(.bold)
+
+                // P1-04: 音标（受 showPhonetic 控制）
+                if showPhonetic, let phonetic = viewModel.selectedWordPhonetic, !phonetic.isEmpty {
+                    Text(phonetic)
+                        .font(.subheadline)
+                        .foregroundColor(Color(hex: theme.secondaryTextColor))
+                }
 
                 if let pos = viewModel.selectedWordPartOfSpeech {
                     Text(DictionaryService.displayNameForPartOfSpeech(pos))
@@ -551,6 +572,12 @@ struct ReaderView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+            } else {
+                // P1-04: 无离线释义时的空态提示（提示语只在 UI 显示，不写入释义数据）
+                Text(L("hint.noOfflineDefinition"))
+                    .font(.subheadline)
+                    .foregroundColor(Color(hex: theme.secondaryTextColor))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if let context = viewModel.selectedWordContext {
@@ -569,15 +596,20 @@ struct ReaderView: View {
                 }
             }
 
+            // P1-04: 系统词典提示改为可点击按钮，点击查看系统词典详细释义
             if UIReferenceLibraryViewController.dictionaryHasDefinition(forTerm: word) {
-                HStack {
-                    Image(systemName: "book.fill")
-                        .font(.caption)
-                        .foregroundColor(.blue)
-                    Text(L("hint.systemDict"))
-                        .font(.caption)
-                        .foregroundColor(.blue)
+                Button {
+                    viewModel.showingSystemDictionarySheet = true
+                } label: {
+                    HStack {
+                        Image(systemName: "book.fill")
+                            .font(.caption)
+                        Text(L("hint.systemDict"))
+                            .font(.caption)
+                    }
+                    .foregroundColor(.blue)
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -589,7 +621,8 @@ struct ReaderView: View {
             if let englishDef = viewModel.selectedWordEnglishDefinition, !englishDef.isEmpty {
                 let normalizedDef = englishDef.replacingOccurrences(of: "\\n", with: "\n")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("section.chineseDef"))
+                    // P2-03: 展示英文释义，标题不应误用"中文释义"
+                    Text(L("section.englishDefLabel"))
                         .font(.caption)
                         .foregroundColor(.secondary)
 
@@ -664,20 +697,20 @@ struct ReaderView: View {
         }
     }
 
-    /// 处理单词双击
-    private func handleWordDoubleTap(_ word: String, position: CGPoint) {
-        viewModel.lookupWord(word)
+    /// 处理单词双击（携带点击处 UTF-16 偏移，供精准提取上下文）
+    private func handleWordDoubleTap(_ word: String, position: CGPoint, characterIndex: Int) {
+        viewModel.lookupWord(word, near: characterIndex)
     }
 
     /// 分享文章
     private func shareArticle() {
-        let url = URL(string: article.link)!
-        let activityVC = UIActivityViewController(activityItems: [url, article.title], applicationActivities: nil)
-
-        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let rootViewController = windowScene.windows.first?.rootViewController {
-            rootViewController.present(activityVC, animated: true)
+        // P0-08: 非法链接不再强制解包，回退为分享纯文本标题。
+        var items: [Any] = [article.title]
+        if let url = URL(string: article.link) {
+            items.insert(url, at: 0)
         }
+        // P1-08: 用最顶层控制器弹出，避免被当前 Sheet 遮挡导致静默失败；iPad 自动配置 Popover
+        UIApplication.shared.presentShareSheet(items)
     }
 
     /// 在浏览器中打开
@@ -768,5 +801,67 @@ extension UIColor {
             blue: CGFloat(b) / 255,
             alpha: CGFloat(a) / 255
         )
+    }
+}
+
+// MARK: - 分享面板辅助（P1-08）
+
+extension UIApplication {
+    /// P1-08: 沿 presentedViewController / 导航栈 / TabBar 链找到最顶层控制器。
+    /// 在 .sheet 内调用 present 时，rootViewController 往往已经 present 了一个 sheet，
+    /// 直接对其 present 会被 UIKit 静默拒绝；对最顶层控制器 present 才能正常弹出。
+    static func topMostViewController(base: UIViewController? = nil) -> UIViewController? {
+        let baseVC: UIViewController?
+        if let base = base {
+            baseVC = base
+        } else {
+            let scenes = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .filter { $0.activationState == .foregroundActive }
+            let window = scenes.first?.windows.first(where: { $0.isKeyWindow })
+                ?? scenes.first?.windows.first
+            baseVC = window?.rootViewController
+        }
+
+        guard let vc = baseVC else { return nil }
+        if let presented = vc.presentedViewController {
+            return topMostViewController(base: presented)
+        }
+        if let nav = vc as? UINavigationController, let visible = nav.visibleViewController {
+            return topMostViewController(base: visible)
+        }
+        if let tab = vc as? UITabBarController, let selected = tab.selectedViewController {
+            return topMostViewController(base: selected)
+        }
+        return vc
+    }
+
+    /// 弹出系统分享面板，自动处理 Sheet 层级与 iPad Popover。
+    /// - Parameters:
+    ///   - items: 分享内容
+    ///   - sourceView: iPad popover 锚点视图；传 nil 时以顶层视图居中锚定
+    ///   - completion: 呈现完成回调
+    func presentShareSheet(_ items: [Any], from sourceView: UIView? = nil, completion: (() -> Void)? = nil) {
+        guard let topVC = UIApplication.topMostViewController() else { return }
+        let activityVC = UIActivityViewController(activityItems: items, applicationActivities: nil)
+
+        if let popover = activityVC.popoverPresentationController {
+            if let sourceView = sourceView {
+                popover.sourceView = sourceView
+                popover.sourceRect = sourceView.bounds
+                popover.permittedArrowDirections = .any
+            } else {
+                popover.sourceView = topVC.view
+                popover.sourceRect = CGRect(
+                    x: topVC.view.bounds.midX,
+                    y: topVC.view.bounds.midY,
+                    width: 0,
+                    height: 0
+                )
+                popover.permittedArrowDirections = []
+            }
+        }
+
+        topVC.present(activityVC, animated: true, completion: completion)
     }
 }

@@ -72,7 +72,8 @@ struct SentenceRowView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "chevron.down.circle")
                                     .foregroundColor(.secondary)
-                                Text(L("vocab.showDef"))
+                                // P2-03: 句子折叠提示专用文案，不再误用"点击查看释义"
+                                Text(L("sentence.expandDetail"))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }

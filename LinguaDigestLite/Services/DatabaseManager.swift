@@ -6,7 +6,9 @@ class DatabaseManager {
 
     var db: SQLiteHelper?
     let dbPath: String
-    let articleQueue = DispatchQueue(label: "com.linguadigest.articleQueue")
+    // P0-01: removed the scattered `articleQueue`. SQLiteHelper now serializes
+    // every access to the single handle via its own recursive lock, so all
+    // call sites (main thread, TaskGroups, notification callbacks) are safe.
 
     private init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -69,7 +71,7 @@ class DatabaseManager {
                 isRead INTEGER DEFAULT 0,
                 isFavorite INTEGER DEFAULT 0,
                 readingProgress REAL DEFAULT 0.0,
-                FOREIGN KEY (feedId) REFERENCES feeds(id)
+                FOREIGN KEY (feedId) REFERENCES feeds(id) ON DELETE SET NULL
             )
         """)
 
@@ -214,64 +216,80 @@ class DatabaseManager {
 
         print("📦 Migrating data from UserDefaults to SQLite...")
 
-        // Migrate feeds
-        if let data = defaults.data(forKey: "linguadigest_feeds"),
-           let feeds = try? JSONDecoder().decode([Feed].self, from: data) {
-            for feed in feeds {
-                try insertFeed(feed)
-            }
-            print("  ✅ Migrated \(feeds.count) feeds")
-        }
+        let legacyKeys = [
+            "linguadigest_feeds", "linguadigest_articles",
+            "linguadigest_favorite_articles", "linguadigest_vocabulary",
+            "linguadigest_categories", "linguadigest_refresh_logs"
+        ]
 
-        // Migrate articles (main + favorites)
-        var allArticles: [Article] = []
-        if let data = defaults.data(forKey: "linguadigest_articles"),
-           let articles = try? JSONDecoder().decode([Article].self, from: data) {
-            allArticles.append(contentsOf: articles)
-        }
-        if let data = defaults.data(forKey: "linguadigest_favorite_articles"),
-           let favorites = try? JSONDecoder().decode([Article].self, from: data) {
-            for fav in favorites {
-                if !allArticles.contains(where: { $0.id == fav.id }) {
-                    var restored = fav
-                    restored.isFavorite = true
-                    allArticles.insert(restored, at: 0)
+        // P0-01: wrap the whole migration in a single transaction so a failure
+        // rolls back everything instead of leaving a half-migrated database.
+        try db?.inTransaction {
+            // Migrate feeds
+            if let data = defaults.data(forKey: "linguadigest_feeds"),
+               let feeds = try? JSONDecoder().decode([Feed].self, from: data) {
+                for feed in feeds {
+                    try insertFeed(feed)
+                }
+                print("  ✅ Migrated \(feeds.count) feeds")
+            }
+
+            // Migrate articles (main + favorites)
+            var allArticles: [Article] = []
+            if let data = defaults.data(forKey: "linguadigest_articles"),
+               let articles = try? JSONDecoder().decode([Article].self, from: data) {
+                allArticles.append(contentsOf: articles)
+            }
+            if let data = defaults.data(forKey: "linguadigest_favorite_articles"),
+               let favorites = try? JSONDecoder().decode([Article].self, from: data) {
+                for fav in favorites {
+                    if !allArticles.contains(where: { $0.id == fav.id }) {
+                        var restored = fav
+                        restored.isFavorite = true
+                        allArticles.insert(restored, at: 0)
+                    }
                 }
             }
-        }
-        for article in allArticles {
-            try insertArticle(article)
-        }
-        print("  ✅ Migrated \(allArticles.count) articles")
-
-        // Migrate vocabulary
-        if let data = defaults.data(forKey: "linguadigest_vocabulary"),
-           let vocab = try? JSONDecoder().decode([Vocabulary].self, from: data) {
-            for v in vocab {
-                try insertVocabulary(v)
+            for article in allArticles {
+                try insertArticle(article)
             }
-            print("  ✅ Migrated \(vocab.count) vocabulary items")
-        }
+            print("  ✅ Migrated \(allArticles.count) articles")
 
-        // Migrate categories
-        if let data = defaults.data(forKey: "linguadigest_categories"),
-           let cats = try? JSONDecoder().decode([VocabularyCategory].self, from: data) {
-            for cat in cats {
-                try insertCategory(cat)
+            // Migrate vocabulary
+            if let data = defaults.data(forKey: "linguadigest_vocabulary"),
+               let vocab = try? JSONDecoder().decode([Vocabulary].self, from: data) {
+                for v in vocab {
+                    try insertVocabulary(v)
+                }
+                print("  ✅ Migrated \(vocab.count) vocabulary items")
             }
-            print("  ✅ Migrated \(cats.count) categories")
-        }
 
-        // Migrate refresh logs
-        if let data = defaults.data(forKey: "linguadigest_refresh_logs"),
-           let logs = try? JSONDecoder().decode([RefreshLogEntry].self, from: data) {
-            for log in logs {
-                try insertRefreshLog(log)
+            // Migrate categories
+            if let data = defaults.data(forKey: "linguadigest_categories"),
+               let cats = try? JSONDecoder().decode([VocabularyCategory].self, from: data) {
+                for cat in cats {
+                    try insertCategory(cat)
+                }
+                print("  ✅ Migrated \(cats.count) categories")
             }
-            print("  ✅ Migrated \(logs.count) refresh logs")
+
+            // Migrate refresh logs
+            if let data = defaults.data(forKey: "linguadigest_refresh_logs"),
+               let logs = try? JSONDecoder().decode([RefreshLogEntry].self, from: data) {
+                for log in logs {
+                    try insertRefreshLog(log)
+                }
+                print("  ✅ Migrated \(logs.count) refresh logs")
+            }
+
+            try db?.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('data_version', '1')")
         }
 
-        try db?.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('data_version', '1')")
+        // Only after a successful commit, drop the legacy UserDefaults payloads
+        // so data is not duplicated in both stores.
+        for key in legacyKeys {
+            defaults.removeObject(forKey: key)
+        }
         print("✅ Migration complete")
     }
 

@@ -16,6 +16,8 @@ class SpeechService: NSObject, ObservableObject {
     static let shared = SpeechService()
 
     private let synthesizer = AVSpeechSynthesizer()
+    /// 单词朗读专用合成器，持有为实例属性，避免函数返回后被 ARC 提前释放导致无声
+    private let wordSynthesizer = AVSpeechSynthesizer()
 
     // MARK: - 状态发布
     
@@ -93,12 +95,24 @@ class SpeechService: NSObject, ObservableObject {
         var volume: Float = 1.0
         var delayBetweenSentences: Double = 0.3  // 句子间隔（秒）
         
-        static let `default` = SpeechSettings(
-            voice: AVSpeechSynthesisVoice(language: "en-US"),
-            rate: 0.5,
-            pitch: 1.0,
-            volume: 1.0
-        )
+        /// 每次读取都跟随用户在设置页配置的语速与发音人，保证朗读实时生效
+        static var `default`: SpeechSettings {
+            let reading = UserSettings.shared.readingSettings
+            return SpeechSettings(
+                voice: SpeechService.voice(fromIdentifier: reading.voiceIdentifier),
+                rate: reading.speechRate,
+                pitch: 1.0,
+                volume: 1.0
+            )
+        }
+    }
+
+    /// 按持久化 identifier 解析发音人；缺失或失效时回退到默认语音
+    private static func voice(fromIdentifier identifier: String?) -> AVSpeechSynthesisVoice? {
+        if let identifier, let voice = AVSpeechSynthesisVoice(identifier: identifier) {
+            return voice
+        }
+        return defaultVoice()
     }
 
     // MARK: - 可用语音
@@ -189,24 +203,30 @@ class SpeechService: NSObject, ObservableObject {
         synthesizer.speak(utterance)
     }
     
+    /// 仅停止当前发音，不清空句子列表与回调——供上下句切换使用
+    private func stopCurrentUtteranceOnly() {
+        synthesizer.stopSpeaking(at: .immediate)
+        currentUtterance = nil
+    }
+
     /// 朗读下一句
     func speakNextSentence() {
         guard speakingMode == .sentence, currentSentenceIndex < sentences.count - 1 else { return }
-        stop()
+        stopCurrentUtteranceOnly()
         speakSentenceAtIndex(currentSentenceIndex + 1)
     }
     
     /// 朗读上一句
     func speakPreviousSentence() {
         guard speakingMode == .sentence, currentSentenceIndex > 0 else { return }
-        stop()
+        stopCurrentUtteranceOnly()
         speakSentenceAtIndex(currentSentenceIndex - 1)
     }
     
     /// 从指定句子开始朗读
     func speakFromSentence(_ index: Int) {
         guard speakingMode == .sentence, index >= 0, index < sentences.count else { return }
-        stop()
+        stopCurrentUtteranceOnly()
         speakSentenceAtIndex(index)
     }
     
@@ -234,18 +254,20 @@ class SpeechService: NSObject, ObservableObject {
     func speakWord(_ word: String, voice: AVSpeechSynthesisVoice? = nil, rate: Float = 0.4) {
         // 单词朗读不影响当前朗读状态
         let utterance = AVSpeechUtterance(string: word)
-        utterance.voice = voice ?? settings.voice ?? AVSpeechSynthesisVoice(language: "en-US")
+        utterance.voice = voice ?? settings.voice ?? SpeechService.defaultVoice()
         utterance.rate = rate
         utterance.pitchMultiplier = 1.0
-        
-        // 使用单独的 synthesizer 避免干扰主朗读
-        let wordSynthesizer = AVSpeechSynthesizer()
+
+        // 使用持有为实例属性的专用合成器，避免函数返回后被 ARC 释放导致无声。
+        // 该合成器未设置 delegate，其回调不会污染主朗读状态。
+        wordSynthesizer.stopSpeaking(at: .immediate)
         wordSynthesizer.speak(utterance)
     }
 
     /// 停止朗读
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
+        currentUtterance = nil
         isSpeaking = false
         isPaused = false
         currentWordRange = nil
@@ -271,9 +293,11 @@ class SpeechService: NSObject, ObservableObject {
 
     // MARK: - 语音设置
 
-    /// 获取默认语音
-    static func defaultVoice() -> AVSpeechSynthesisVoice {
-        return AVSpeechSynthesisVoice(language: "en-US") ?? AVSpeechSynthesisVoice(language: "en-GB")!
+    /// 获取默认语音（P0-08: 安全回退，不再强制解包）
+    static func defaultVoice() -> AVSpeechSynthesisVoice? {
+        return AVSpeechSynthesisVoice(language: "en-US")
+            ?? AVSpeechSynthesisVoice(language: "en-GB")
+            ?? AVSpeechSynthesisVoice.speechVoices().first
     }
 
     /// 获取语音选项列表
@@ -281,12 +305,12 @@ class SpeechService: NSObject, ObservableObject {
         let voices = availableVoices()
         var options: [(name: String, voice: AVSpeechSynthesisVoice?)] = []
 
-        // 添加常用选项
-        options.append(("美式英语 (默认)", AVSpeechSynthesisVoice(language: "en-US")))
-        options.append(("英式英语", AVSpeechSynthesisVoice(language: "en-GB")))
-        options.append(("澳式英语", AVSpeechSynthesisVoice(language: "en-AU")))
-        options.append(("爱尔兰英语", AVSpeechSynthesisVoice(language: "en-IE")))
-        options.append(("南非英语", AVSpeechSynthesisVoice(language: "en-ZA")))
+        // P2-03: 常用选项名称统一走本地化
+        options.append((L("voice.americanDefault"), AVSpeechSynthesisVoice(language: "en-US")))
+        options.append((L("voice.british"), AVSpeechSynthesisVoice(language: "en-GB")))
+        options.append((L("voice.australian"), AVSpeechSynthesisVoice(language: "en-AU")))
+        options.append((L("voice.irish"), AVSpeechSynthesisVoice(language: "en-IE")))
+        options.append((L("voice.southAfrican"), AVSpeechSynthesisVoice(language: "en-ZA")))
 
         // 添加系统其他可用语音
         for voice in voices {
@@ -313,18 +337,18 @@ class SpeechService: NSObject, ObservableObject {
         }
     }
     
-    /// 速度描述
+    /// 速度描述（P2-03: 本地化）
     static func rateDescription(_ rate: Float) -> String {
         if rate < 0.35 {
-            return "很慢"
+            return L("speech.rate.verySlow")
         } else if rate < 0.45 {
-            return "慢"
+            return L("speech.rate.slow")
         } else if rate < 0.55 {
-            return "适中"
+            return L("speech.rate.normal")
         } else if rate < 0.65 {
-            return "较快"
+            return L("speech.rate.fast")
         } else {
-            return "快"
+            return L("speech.rate.veryFast")
         }
     }
 }
@@ -334,6 +358,7 @@ class SpeechService: NSObject, ObservableObject {
 extension SpeechService: AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
+            guard utterance === self.currentUtterance else { return }
             self.isSpeaking = true
             self.isPaused = false
         }
@@ -341,6 +366,7 @@ extension SpeechService: AVSpeechSynthesizerDelegate {
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
+            guard utterance === self.currentUtterance else { return }
             // 分段朗读模式：继续下一个句子
             if self.speakingMode == .sentence && self.currentSentenceIndex < self.sentences.count - 1 {
                 // 回调当前句子完成
@@ -374,12 +400,14 @@ extension SpeechService: AVSpeechSynthesizerDelegate {
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didPause utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
+            guard utterance === self.currentUtterance else { return }
             self.isPaused = true
         }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didContinue utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
+            guard utterance === self.currentUtterance else { return }
             self.isPaused = false
             self.isSpeaking = true
         }
@@ -387,142 +415,34 @@ extension SpeechService: AVSpeechSynthesizerDelegate {
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
+            guard utterance === self.currentUtterance else { return }
             self.currentWordRange = characterRange
 
+            // P0-08: 所有分母加 max(_, 1) 保护，杜绝 0 分母产出 NaN/inf
             // 计算进度（全文模式）
             if self.speakingMode == .fullText, let text = self.speakText {
-                self.speakingProgress = Double(characterRange.location + characterRange.length) / Double(text.utf16.count)
+                let total = max(text.utf16.count, 1)
+                self.speakingProgress = Double(characterRange.location + characterRange.length) / Double(total)
             }
-            
+
             // 分段模式：进度基于句子索引
             if self.speakingMode == .sentence {
-                let sentenceProgress = Double(self.currentSentenceIndex) / Double(self.totalSentences)
-                let intraProgress = Double(characterRange.location + characterRange.length) / Double(self.currentSentenceText?.utf16.count ?? 1)
-                self.speakingProgress = sentenceProgress + intraProgress / Double(self.totalSentences)
+                let totalSentences = max(self.totalSentences, 1)
+                let sentenceProgress = Double(self.currentSentenceIndex) / Double(totalSentences)
+                let sentenceLength = max(self.currentSentenceText?.utf16.count ?? 0, 1)
+                let intraProgress = Double(characterRange.location + characterRange.length) / Double(sentenceLength)
+                self.speakingProgress = min(1.0, sentenceProgress + intraProgress / Double(totalSentences))
             }
         }
     }
     
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
+            // 只处理当前 utterance 的取消事件，旧朗读被 stop 后的 didCancel 不得污染新朗读
+            guard utterance === self.currentUtterance else { return }
             self.isSpeaking = false
             self.isPaused = false
             self.currentWordRange = nil
-        }
-    }
-}
-
-// MARK: - 录音服务
-
-/// 录音服务（用于跟读练习）
-class RecordingService: NSObject, ObservableObject {
-    static let shared = RecordingService()
-
-    private var audioRecorder: AVAudioRecorder?
-    private var audioPlayer: AVAudioPlayer?
-
-    @Published var isRecording: Bool = false
-    @Published var isPlayingRecording: Bool = false
-    @Published var recordingDuration: Double = 0.0
-
-    private var recordingURL: URL?
-    private var recordingStartTime: Date?
-
-    override private init() {
-        super.init()
-        setupAudioSession()
-    }
-
-    private func setupAudioSession() {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            print("Failed to setup audio session: \(error)")
-        }
-    }
-
-    /// 开始录音
-    func startRecording() {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let audioFilename = documentsPath.appendingPathComponent("recording_\(Date().timeIntervalSince1970).m4a")
-        recordingURL = audioFilename
-
-        let settings: [String: Any] = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 12000,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
-        ]
-
-        do {
-            audioRecorder = try AVAudioRecorder(url: audioFilename, settings: settings)
-            audioRecorder?.delegate = self
-            audioRecorder?.record()
-            isRecording = true
-            recordingStartTime = Date()
-        } catch {
-            print("Failed to start recording: \(error)")
-        }
-    }
-
-    /// 停止录音
-    func stopRecording() {
-        audioRecorder?.stop()
-        isRecording = false
-
-        // 计算录音时长
-        if let startTime = recordingStartTime {
-            recordingDuration = Date().timeIntervalSince(startTime)
-        }
-        recordingStartTime = nil
-    }
-
-    /// 播放录音
-    func playRecording() {
-        guard let url = recordingURL else { return }
-
-        do {
-            audioPlayer = try AVAudioPlayer(contentsOf: url)
-            audioPlayer?.delegate = self
-            audioPlayer?.play()
-            isPlayingRecording = true
-        } catch {
-            print("Failed to play recording: \(error)")
-        }
-    }
-
-    /// 停止播放录音
-    func stopPlayingRecording() {
-        audioPlayer?.stop()
-        isPlayingRecording = false
-    }
-
-    /// 删除录音
-    func deleteRecording() {
-        if let url = recordingURL {
-            try? FileManager.default.removeItem(at: url)
-            recordingURL = nil
-        }
-    }
-}
-
-// MARK: - AVAudioRecorderDelegate
-
-extension RecordingService: AVAudioRecorderDelegate {
-    func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
-        DispatchQueue.main.async {
-            self.isRecording = false
-        }
-    }
-}
-
-// MARK: - AVAudioPlayerDelegate
-
-extension RecordingService: AVAudioPlayerDelegate {
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        DispatchQueue.main.async {
-            self.isPlayingRecording = false
         }
     }
 }

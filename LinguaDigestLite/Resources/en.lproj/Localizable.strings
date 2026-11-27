@@ -78,6 +78,7 @@
 "refreshSummary.partial" = "%1$d succeeded · %2$d failed (%3$@)";
 "refreshSummary.allSuccess" = "All %1$d succeeded · %2$d new";
 "refreshSummary.allSuccessNoNew" = "All %d succeeded · No new articles";
+"refreshSummary.allUpToDate" = "All feeds are up to date · Nothing to refresh";
 "refreshSummary.failedNames" = "%1$@ and %2$d more";
 "list.separator" = ", ";
 "source.progressValue" = "%d%%";
@@ -93,6 +94,7 @@
 "feed.notesHint" = "Add notes to help identify and categorize this feed";
 "status.adding" = "Adding...";
 "alert.addFailed" = "Add Failed";
+"alert.articleMissing" = "The original article no longer exists. It may have been removed during cleanup.";
 "section.exampleFeeds" = "Example RSS Feeds";
 "feed.note.bbc" = "BBC News";
 "feed.note.guardian" = "The Guardian World News";
@@ -125,7 +127,8 @@
 "lemma.label" = "Lemma: %@";
 "section.definitions" = "Definitions";
 "section.context" = "Context";
-"hint.systemDict" = "iOS system dictionary has detailed definitions";
+"hint.systemDict" = "Detailed definitions in iOS dictionary (tap to view)";
+"hint.noOfflineDefinition" = "No offline definition available. Tap the system dictionary button above for details";
 "section.chineseDef" = "Chinese Definition";
 "section.addToCategory" = "Add to Category";
 "action.addToVocab" = "Add to Vocabulary";
@@ -147,6 +150,8 @@
 "stat.learning" = "Learning";
 "stat.reviewDue" = "Due";
 "action.startReview" = "Start Review (%d words)";
+"action.manageCategories" = "Manage Categories";
+"nav.editCategory" = "Edit Category";
 "action.move" = "Move";
 "empty.noVocabInCategory" = "No words in this category";
 "empty.noVocabInCategoryHint" = "Words can be assigned to this category when added";
@@ -319,6 +324,8 @@
 "error.network" = "Network error: %@";
 "error.fetchFailed" = "Failed to fetch content: %@";
 "error.addFeedFailed" = "Failed to add feed: %@";
+"error.invalidFeedUrl" = "Invalid feed URL. Enter a valid address starting with http:// or https://";
+"error.feedAlreadyExists" = "This feed already exists. Duplicate feeds are not allowed.";
 
 /* === Refresh Log Errors === */
 "httpError.404" = "HTTP 404 · Not Found";
@@ -427,9 +434,6 @@
 "color.brown" = "Brown";
 "color.gray" = "Gray";
 
-/* === Reader Hints === */
-"hint.systemDictPrompt" = "Tap \"Open Original\" below to view detailed definitions in the system dictionary";
-
 /* === Vocabulary Stats === */
 "vocab.statsSummary" = "Total %1$d words: %2$d mastered, %3$d learning, %4$d new, %5$d due today";
 
@@ -467,3 +471,50 @@
 "search.sentences" = "Search sentences";
 "sentence.createdAt" = "Saved at";
 "empty.noCategory" = "No category";
+
+/* === P2: Notification closed loop === */
+"notification.dailyReviewTitle" = "Daily Review Reminder";
+"notification.dailyReviewBody" = "You have %d words to review today. Take a look";
+"notification.dailyReviewBodyGeneric" = "Review today's words and keep your streak going";
+"notification.testTitle" = "LinguaDigestLite Test Notification";
+"notification.testBody" = "This is a test notification";
+"notification.immediateTitle" = "Review Reminder";
+"notification.immediateBody" = "You have %d words to review";
+
+/* === P2: Reset confirmation === */
+"alert.confirmReset" = "Reset All Settings?";
+"alert.confirmResetMsg" = "This restores all settings to defaults and cancels the daily review reminder. This action cannot be undone.";
+
+/* === P2: Sentence expand === */
+"sentence.expandDetail" = "Tap to expand";
+
+/* === P2: RSS errors === */
+"error.feed.invalidURL" = "Invalid URL address";
+"error.feed.invalidResponse" = "Invalid server response";
+"error.feed.httpError" = "HTTP error: %d";
+"error.feed.parseError" = "Parse error: %@";
+"error.feed.invalidEncoding" = "Encoding error";
+"error.feed.networkError" = "Network error: %@";
+
+/* === P2: Speech rate and voices === */
+"speech.rate.verySlow" = "Very slow";
+"speech.rate.slow" = "Slow";
+"speech.rate.normal" = "Normal";
+"speech.rate.fast" = "Fast";
+"speech.rate.veryFast" = "Very fast";
+"voice.americanDefault" = "American English (Default)";
+"voice.british" = "British English";
+"voice.australian" = "Australian English";
+"voice.irish" = "Irish English";
+"voice.southAfrican" = "South African English";
+
+/* === P2: Dictionary import errors and status === */
+"import.status.reading" = "Reading file...";
+"import.status.importing" = "Importing entries %d/%d... %@";
+"import.error.readFile" = "Unable to read file content";
+"import.error.noValidEntries" = "No valid entries found in file";
+"import.error.jsonConvert" = "Unable to convert JSON data";
+"import.error.jsonParse" = "JSON parse failed: %@";
+"import.error.csvEmpty" = "CSV file is empty";
+"import.error.csvMissingField" = "CSV missing required field: %@";
+"import.error.addEntryFailed" = "Unable to add entry: %@";
