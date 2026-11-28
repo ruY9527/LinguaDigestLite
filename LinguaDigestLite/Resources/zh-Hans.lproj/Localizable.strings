@@ -533,3 +533,9 @@
 "reader.fontSizeDecrease" = "减小字号";
 "reader.fontSizeIncrease" = "增大字号";
 "reader.highlightSection" = "生词高亮";
+
+/* === P0-03: 分句听读控制 === */
+"action.speakFromHere" = "从此处朗读";
+"reader.sentenceProgress" = "第 %d / %d 句";
+"reader.repeatSentence" = "单句复读";
+"speech.speed" = "倍速";

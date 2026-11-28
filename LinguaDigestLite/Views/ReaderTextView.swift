@@ -11,12 +11,15 @@ import UIKit
 final class ReaderTextView: UITextView {
     var onTranslateSelectedText: ((String, NSRange) -> Void)?
     var onSaveSentence: ((String, NSRange) -> Void)?
+    /// P0-03: 长按句子菜单「从此处朗读」
+    var onSpeakFromSentence: ((NSRange) -> Void)?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         UIMenuController.shared.menuItems = [
             UIMenuItem(title: L("action.translateSentence"), action: #selector(translateSelectedText(_:))),
             UIMenuItem(title: L("action.save"), action: #selector(saveSelectedSentence(_:))),
+            UIMenuItem(title: L("action.speakFromHere"), action: #selector(speakFromSelectedSentence(_:))),
             UIMenuItem(title: L("action.clearSelection"), action: #selector(clearTextSelection(_:)))
         ]
     }
@@ -24,6 +27,7 @@ final class ReaderTextView: UITextView {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(translateSelectedText(_:)) ||
             action == #selector(saveSelectedSentence(_:)) ||
+            action == #selector(speakFromSelectedSentence(_:)) ||
             action == #selector(clearTextSelection(_:)) {
             return selectedRange.length > 0
         }
@@ -85,6 +89,14 @@ final class ReaderTextView: UITextView {
             self?.saveSelectedSentence(nil)
         }
 
+        // P0-03: 从选中句子开始朗读
+        let speakFromHereAction = UIAction(
+            title: L("action.speakFromHere"),
+            image: UIImage(systemName: "play.circle")
+        ) { [weak self] _ in
+            self?.speakFromSelectedSentence(nil)
+        }
+
         let clearSelectionAction = UIAction(
             title: L("action.clearSelection"),
             image: UIImage(systemName: "xmark.circle")
@@ -92,7 +104,7 @@ final class ReaderTextView: UITextView {
             self?.clearTextSelection(nil)
         }
 
-        return UIMenu(children: filteredActions + [copyAction, translateAction, saveSentenceAction, clearSelectionAction])
+        return UIMenu(children: filteredActions + [copyAction, translateAction, saveSentenceAction, speakFromHereAction, clearSelectionAction])
     }
 
     @objc func translateSelectedText(_ sender: Any?) {
@@ -108,6 +120,12 @@ final class ReaderTextView: UITextView {
         let sourceText = attributedText?.string ?? text ?? ""
         let selectedText = (sourceText as NSString).substring(with: selectedRange)
         onSaveSentence?(selectedText, selectedRange)
+    }
+
+    /// P0-03: 从选中句子开始朗读（把选中段的首字符偏移回传给 Coordinator）
+    @objc func speakFromSelectedSentence(_ sender: Any?) {
+        guard selectedRange.length > 0 else { return }
+        onSpeakFromSentence?(selectedRange)
     }
 
     @objc func clearTextSelection(_ sender: Any?) {

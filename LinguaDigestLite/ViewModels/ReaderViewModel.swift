@@ -27,6 +27,12 @@ class ReaderViewModel: ObservableObject {
     @Published private(set) var speakingProgress: Double = 0.0
     @Published var currentReadingProgress: Double?
 
+    // P0-03: 分句听读同步状态（镜像 SpeechService）
+    @Published private(set) var currentSentenceRange: NSRange?
+    @Published private(set) var currentSentenceIndex: Int = 0
+    @Published private(set) var totalSentences: Int = 0
+    @Published private(set) var isRepeatCurrentSentence: Bool = false
+
     // P0-01：智能生词高亮与难度评估
     @Published private(set) var highlights: [HighlightToken] = []
     @Published private(set) var difficultyStats: ArticleDifficultyStats?
@@ -95,6 +101,24 @@ class ReaderViewModel: ObservableObject {
         speechService.$speakingProgress
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.speakingProgress = $0 }
+            .store(in: &cancellables)
+
+        // P0-03: 镜像分句朗读状态，驱动正文逐句高亮与控制栏
+        speechService.$currentSentenceRange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.currentSentenceRange = $0 }
+            .store(in: &cancellables)
+        speechService.$currentSentenceIndex
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.currentSentenceIndex = $0 }
+            .store(in: &cancellables)
+        speechService.$totalSentences
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.totalSentences = $0 }
+            .store(in: &cancellables)
+        speechService.$isRepeatCurrentSentence
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.isRepeatCurrentSentence = $0 }
             .store(in: &cancellables)
 
         // 监听清除选中通知
@@ -216,15 +240,35 @@ class ReaderViewModel: ObservableObject {
 
     // MARK: - 朗读
 
-    /// 朗读文章（全文模式，跟随用户设置的语速与发音人）
+    /// 朗读文章（P0-03: 分句模式，正文逐句高亮；range 基于与正文一致的 composedText）
     func speakArticle() {
         guard !content.isEmpty else { return }
-        speechService.speak(content)
+        // 正文渲染用的拼接文本，保证朗读句 range 与 attributedText 的 UTF-16 偏移一致
+        let readingText = TextHighlightAnalyzer.composedText(from: content)
+        speechService.speakBySentences(
+            readingText,
+            onSentenceComplete: { [weak self] index in
+                guard let self else { return }
+                NowPlayingService.shared.update(
+                    title: self.article.title,
+                    sourceName: self.sourceName,
+                    sentenceIndex: index + 1,
+                    total: self.totalSentences
+                )
+            },
+            onCompletion: { [weak self] in
+                guard let self else { return }
+                NowPlayingService.shared.stop()
+                self.isSpeaking = false
+            }
+        )
+        NowPlayingService.shared.start(title: article.title, sourceName: sourceName)
     }
 
     /// 停止朗读
     func stopSpeaking() {
         speechService.stop()
+        NowPlayingService.shared.stop()
         currentReadingProgress = nil
     }
 
@@ -232,16 +276,53 @@ class ReaderViewModel: ObservableObject {
     func togglePauseSpeaking() {
         if speechService.isPaused {
             speechService.resume()
+            NowPlayingService.shared.setPlaying(true)
         } else {
             speechService.pause()
+            NowPlayingService.shared.setPlaying(false)
         }
+    }
+
+    /// P0-03: 上一句
+    func speakPreviousSentence() {
+        speechService.speakPreviousSentence()
+    }
+
+    /// P0-03: 下一句
+    func speakNextSentence() {
+        speechService.speakNextSentence()
+    }
+
+    /// P0-03: 从指定句开始朗读（长按菜单；尚未进入分句模式时先建立句子列表）
+    func speakFromSentence(_ index: Int) {
+        if totalSentences == 0 {
+            speakArticle()
+        }
+        speechService.speakFromSentence(index)
+    }
+
+    /// P0-03: 正文字符偏移 → 朗读句索引（供长按「从此处朗读」）
+    func sentenceIndex(for offset: Int) -> Int {
+        speechService.sentenceIndex(forCharacterOffset: offset)
+    }
+
+    /// P0-03: 单句复读开关
+    func toggleRepeatCurrentSentence() {
+        speechService.setRepeatCurrentSentence(!speechService.isRepeatCurrentSentence)
+    }
+
+    /// P0-03: 实时调速（0.75/1.0/1.25/1.5 倍 → AVSpeechUtterance.rate）
+    func setSpeechRateMultiplier(_ multiplier: Double) {
+        let base: Float = 0.5
+        speechService.updateSpeechRate(Float(base * Float(multiplier)))
+        speechService.replayCurrentSentence()
     }
 
     /// 朗读单个单词
     func speakWord(_ word: String) {
         speechService.speakWord(word)
     }
-    
+
     /// 朗读句子
     func speakSentence(_ sentence: String) {
         speechService.speakParagraph(sentence)

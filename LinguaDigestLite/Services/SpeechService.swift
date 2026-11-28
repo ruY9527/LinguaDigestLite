@@ -39,6 +39,12 @@ class SpeechService: NSObject, ObservableObject {
     /// 当前朗读的句子文本
     @Published var currentSentenceText: String?
     
+    /// P0-03: 当前朗读句在原文（composedText）中的 UTF-16 范围，供正文高亮与自动滚动
+    @Published var currentSentenceRange: NSRange?
+
+    /// P0-03: 单句复读模式（当前句读完自动重播）
+    @Published var isRepeatCurrentSentence: Bool = false
+    
     /// 总句子数
     @Published var totalSentences: Int = 0
     
@@ -50,6 +56,8 @@ class SpeechService: NSObject, ObservableObject {
     
     /// 分段朗读时的句子列表
     private var sentences: [String] = []
+    /// P0-03: 每句在原全文中的 UTF-16 范围（与 sentences 一一对应）
+    private var sentenceRanges: [NSRange] = []
     
     /// 朗读设置
     private var settings: SpeechSettings = SpeechSettings()
@@ -162,17 +170,20 @@ class SpeechService: NSObject, ObservableObject {
         self.speakingMode = .sentence
         self.speakText = text
         
-        // 使用 NLP 分割句子
+        // P0-03: 使用 NLP 分割句子，同时保存每句在原文中的 UTF-16 范围
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = text
-        
+
         sentences = []
+        sentenceRanges = []
         tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
             let sentence = String(text[range])
             sentences.append(sentence)
+            // String.Range<String.Index> → NSRange（UTF-16 偏移），与正文 attributedText 对齐
+            sentenceRanges.append(NSRange(range, in: text))
             return true
         }
-        
+
         totalSentences = sentences.count
         currentSentenceIndex = 0
         
@@ -191,7 +202,14 @@ class SpeechService: NSObject, ObservableObject {
         
         currentSentenceIndex = index
         currentSentenceText = sentences[index]
-        
+        // P0-03: 发布当前句范围，驱动正文高亮与自动滚动
+        if index < sentenceRanges.count {
+            currentSentenceRange = sentenceRanges[index]
+        } else {
+            currentSentenceRange = nil
+        }
+
+        // P0-03: 每次朗读都读取最新设置，实时调速生效
         let utterance = AVSpeechUtterance(string: sentences[index])
         utterance.voice = settings.voice ?? AVSpeechSynthesisVoice(language: "en-US")
         utterance.rate = settings.rate
@@ -229,7 +247,42 @@ class SpeechService: NSObject, ObservableObject {
         stopCurrentUtteranceOnly()
         speakSentenceAtIndex(index)
     }
-    
+
+    /// P0-03: 把正文中的字符偏移换算为朗读句索引（用于长按「从此处朗读」）
+    func sentenceIndex(forCharacterOffset offset: Int) -> Int {
+        guard !sentenceRanges.isEmpty else { return 0 }
+        for (index, range) in sentenceRanges.enumerated() {
+            if offset >= range.location && offset < range.location + range.length {
+                return index
+            }
+            if offset < range.location {
+                return max(0, index - 1)
+            }
+        }
+        return sentenceRanges.count - 1
+    }
+
+    /// P0-03: 切换单句复读模式
+    func setRepeatCurrentSentence(_ enabled: Bool) {
+        isRepeatCurrentSentence = enabled
+    }
+
+    /// P0-03: 实时调整语速（写入 UserSettings 并同步当前会话，下一句或重播当前句生效）
+    func updateSpeechRate(_ rate: Float) {
+        var reading = UserSettings.shared.readingSettings
+        reading.speechRate = rate
+        UserSettings.shared.readingSettings = reading
+        // 同步到当前朗读会话，使下一句 speakSentenceAtIndex 立即采用新语速
+        settings.rate = rate
+    }
+
+    /// P0-03: 重播当前句（切换语速后立即可听到效果）
+    func replayCurrentSentence() {
+        guard speakingMode == .sentence, currentSentenceIndex < sentences.count else { return }
+        stopCurrentUtteranceOnly()
+        speakSentenceAtIndex(currentSentenceIndex)
+    }
+
     /// 朗读完成处理
     private func finishSpeaking() {
         DispatchQueue.main.async {
@@ -238,7 +291,8 @@ class SpeechService: NSObject, ObservableObject {
             self.speakingProgress = 1.0
             self.currentWordRange = nil
             self.currentSentenceText = nil
-            
+            self.currentSentenceRange = nil
+
             if let completion = self.onCompletion {
                 completion()
             }
@@ -274,7 +328,11 @@ class SpeechService: NSObject, ObservableObject {
         speakingProgress = 0.0
         currentSentenceIndex = 0
         currentSentenceText = nil
+        currentSentenceRange = nil
+        totalSentences = 0
         sentences = []
+        sentenceRanges = []
+        isRepeatCurrentSentence = false
         onCompletion = nil
         onSentenceComplete = nil
     }
@@ -367,6 +425,14 @@ extension SpeechService: AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
             guard utterance === self.currentUtterance else { return }
+            // P0-03: 单句复读模式——当前句读完重播本句，不前进
+            if self.speakingMode == .sentence && self.isRepeatCurrentSentence {
+                if let callback = self.onSentenceComplete {
+                    callback(self.currentSentenceIndex)
+                }
+                self.speakSentenceAtIndex(self.currentSentenceIndex)
+                return
+            }
             // 分段朗读模式：继续下一个句子
             if self.speakingMode == .sentence && self.currentSentenceIndex < self.sentences.count - 1 {
                 // 回调当前句子完成

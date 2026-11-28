@@ -21,12 +21,18 @@ struct ArticleReaderTextView: UIViewRepresentable {
     /// P0-01：智能高亮（range 基于与 buildFullText 一致的拼接文本）
     let highlights: [HighlightToken]
     let autoHighlightEnabled: Bool
+    /// P0-03：当前朗读句在拼接文本中的 UTF-16 范围（淡蓝底高亮 + 自动滚动，不改动 attributedText）
+    let speakingSentenceRange: NSRange?
     /// 双击单词回调：单词、屏幕坐标、单词在全文 UTF-16 中的字符偏移
     let onWordDoubleTap: (String, CGPoint, Int) -> Void
     let onCloseWordDefinition: () -> Void
     let clearSelectionRequestID: Int
     let onTranslateSelection: (String, NSRange) -> Void
     let onSaveSentence: (String, NSRange, Int) -> Void
+    /// P0-03: 长按句子菜单「从此处朗读」：句子在拼接文本中的 UTF-16 range
+    let onSpeakFromSentence: (NSRange) -> Void
+    /// P0-03: 当前朗读句在正文中的相对位置（0...1），供外层 ScrollView 自动滚动
+    let onSpeakingSentenceFraction: (CGFloat) -> Void
 
     func makeUIView(context: Context) -> UITextView {
         let textView = ReaderTextView()
@@ -82,6 +88,13 @@ struct ArticleReaderTextView: UIViewRepresentable {
             context.coordinator.fingerprint = newFingerprint
         }
 
+        // P0-03: 当前朗读句高亮与自动滚动（不重设 attributedText，避免清空选区）
+        context.coordinator.updateSpeakingHighlight(
+            range: speakingSentenceRange,
+            textView: textView,
+            onFraction: onSpeakingSentenceFraction
+        )
+
         context.coordinator.handleClearSelectionIfNeeded(
             requestID: clearSelectionRequestID,
             textView: textView
@@ -94,7 +107,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
             onWordDoubleTap: onWordDoubleTap,
             onCloseWordDefinition: onCloseWordDefinition,
             onTranslate: onTranslateSelection,
-            onSave: onSaveSentence
+            onSave: onSaveSentence,
+            onSpeakFromSentence: onSpeakFromSentence
         )
         coordinator.bindCallbacks(to: textView)
     }
@@ -259,19 +273,24 @@ struct ArticleReaderTextView: UIViewRepresentable {
         private var onCloseWordDefinition: (() -> Void)?
         private var onTranslate: ((String, NSRange) -> Void)?
         private var onSave: ((String, NSRange, Int) -> Void)?
+        private var onSpeakFromSentence: ((NSRange) -> Void)?
+        /// P0-03: 当前朗读句高亮的稳定属性标记
+        private var speakingHighlightRange: NSRange?
 
         func updateCallbacks(
             content: String,
             onWordDoubleTap: @escaping (String, CGPoint, Int) -> Void,
             onCloseWordDefinition: @escaping () -> Void,
             onTranslate: @escaping (String, NSRange) -> Void,
-            onSave: @escaping (String, NSRange, Int) -> Void
+            onSave: @escaping (String, NSRange, Int) -> Void,
+            onSpeakFromSentence: @escaping (NSRange) -> Void
         ) {
             self.currentContent = content
             self.onWordDoubleTap = onWordDoubleTap
             self.onCloseWordDefinition = onCloseWordDefinition
             self.onTranslate = onTranslate
             self.onSave = onSave
+            self.onSpeakFromSentence = onSpeakFromSentence
         }
 
         func bindCallbacks(to textView: ReaderTextView) {
@@ -283,6 +302,45 @@ struct ArticleReaderTextView: UIViewRepresentable {
                 guard let self, let onSave = self.onSave else { return }
                 let paragraphIndex = ArticleReaderTextView.paragraphIndexForCharacterOffset(range.location, in: content)
                 onSave(text, range, paragraphIndex)
+            }
+            textView.onSpeakFromSentence = { [weak self] range in
+                self?.onSpeakFromSentence?(range)
+            }
+        }
+
+        /// P0-03: 用 layoutManager 临时属性给当前朗读句加淡蓝底色并自动滚动。
+        /// 临时属性不改动 attributedText 文本存储，因此不清空用户选区、高亮/查词互不干扰。
+        func updateSpeakingHighlight(
+            range: NSRange?,
+            textView: UITextView,
+            onFraction: @escaping (CGFloat) -> Void
+        ) {
+            let layout = textView.layoutManager
+            let textLength = textView.attributedText.length
+
+            // 先清除上一次的朗读句临时底色
+            if let previous = speakingHighlightRange {
+                let upper = min(textLength, previous.location + previous.length)
+                if upper > previous.location {
+                    layout.removeTemporaryAttribute(
+                        .backgroundColor,
+                        forCharacterRange: NSRange(location: previous.location, length: upper - previous.location)
+                    )
+                }
+            }
+            speakingHighlightRange = range
+
+            guard let range, range.length > 0 else { return }
+            let upper = min(textLength, range.location + range.length)
+            guard upper > range.location else { return }
+            let safe = NSRange(location: range.location, length: upper - range.location)
+            let highlight = UIColor(red: 0.85, green: 0.92, blue: 1.0, alpha: 0.55)
+            layout.addTemporaryAttribute(.backgroundColor, value: highlight, forCharacterRange: safe)
+
+            // 当前句相对全文位置，交给外层 ScrollView 滚动；延迟到异步避免在视图更新期修改 @State
+            let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
+            DispatchQueue.main.async {
+                onFraction(fraction)
             }
         }
 

@@ -31,6 +31,8 @@ struct ReaderView: View {
     @State private var showingRestoreHint = false
     @State private var restoredProgress: Int = 0
     @State private var scrollToTopRequest: Int = 0
+    /// P0-03: 朗读倍速（0.75/1.0/1.25/1.5）
+    @State private var speechRateMultiplier: Double = 1.0
 
     init(article: Article) {
         self.article = article
@@ -385,6 +387,7 @@ struct ReaderView: View {
             backgroundColor: UIColor.clear,
             highlights: viewModel.highlights,
             autoHighlightEnabled: userSettings.readingSettings.autoHighlightNewWords,
+            speakingSentenceRange: viewModel.isSpeaking ? viewModel.currentSentenceRange : nil,
             onWordDoubleTap: { word, position, characterIndex in
                 handleWordDoubleTap(word, position: position, characterIndex: characterIndex)
             },
@@ -397,6 +400,14 @@ struct ReaderView: View {
             },
             onSaveSentence: { text, range, paragraphIndex in
                 viewModel.saveSentence(text, paragraphIndex: paragraphIndex, range: range)
+            },
+            onSpeakFromSentence: { range in
+                // 把选中句首字符偏移换算为朗读句索引（朗读 range 与正文拼接文本一致）
+                let index = viewModel.sentenceIndex(for: range.location)
+                viewModel.speakFromSentence(index)
+            },
+            onSpeakingSentenceFraction: { fraction in
+                handleSpeakingScroll(fraction: fraction)
             }
         )
         .padding(20)
@@ -458,33 +469,65 @@ struct ReaderView: View {
             .ignoresSafeArea()
     }
 
-    /// 朗读控制栏
+    /// 朗读控制栏（P0-03: 逐句高亮 + 上一句/播放暂停/下一句/单句复读/倍速/停止）
     private var speakingControlBar: some View {
         VStack {
             Spacer()
 
-            HStack(spacing: 20) {
-                Button {
-                    viewModel.stopSpeaking()
-                } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.title2)
-                }
-
-                VStack {
+            VStack(spacing: 10) {
+                // 第 X / Y 句 + 进度
+                HStack {
                     Text(L("status.speaking"))
-                        .font(.caption)
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    if viewModel.totalSentences > 0 {
+                        Text(String(format: L("reader.sentenceProgress"),
+                                     viewModel.currentSentenceIndex + 1,
+                                     viewModel.totalSentences))
+                            .font(.caption)
+                            .monospacedDigit()
+                    }
+                }
+                ProgressView(value: viewModel.speakingProgress)
+                    .progressViewStyle(.linear)
 
-                    ProgressView(value: viewModel.speakingProgress)
-                        .progressViewStyle(.linear)
-                        .frame(width: 100)
+                // 控制按钮行
+                HStack(spacing: 18) {
+                    Button { viewModel.stopSpeaking() } label: {
+                        Image(systemName: "stop.fill").font(.title3)
+                    }
+                    Button { viewModel.speakPreviousSentence() } label: {
+                        Image(systemName: "backward.fill").font(.title3)
+                    }
+                    Button { viewModel.togglePauseSpeaking() } label: {
+                        Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
+                            .font(.title)
+                    }
+                    Button { viewModel.speakNextSentence() } label: {
+                        Image(systemName: "forward.fill").font(.title3)
+                    }
+                    // 单句复读
+                    Button { viewModel.toggleRepeatCurrentSentence() } label: {
+                        Image(systemName: "repeat")
+                            .font(.title3)
+                            .foregroundColor(viewModel.isRepeatCurrentSentence ? .accentColor : .primary)
+                    }
+                    .accessibilityLabel(L("reader.repeatSentence"))
                 }
 
-                Button {
-                    viewModel.togglePauseSpeaking()
-                } label: {
-                    Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
-                        .font(.title2)
+                // 倍速切换
+                HStack(spacing: 8) {
+                    Text(L("speech.speed"))
+                        .font(.caption)
+                    Picker("", selection: $speechRateMultiplier) {
+                        ForEach([0.75, 1.0, 1.25, 1.5], id: \.self) { rate in
+                            Text(String(format: "%.2gx", rate)).tag(rate)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: speechRateMultiplier) { newValue in
+                        viewModel.setSpeechRateMultiplier(newValue)
+                    }
                 }
             }
             .padding()
@@ -824,6 +867,17 @@ struct ReaderView: View {
     /// 处理单词双击（携带点击处 UTF-16 偏移，供精准提取上下文）
     private func handleWordDoubleTap(_ word: String, position: CGPoint, characterIndex: Int) {
         viewModel.lookupWord(word, near: characterIndex)
+    }
+
+    /// P0-03: 当前朗读句在正文中的相对位置 → 外层 ScrollView 自动滚动（仅朗读中）
+    private func handleSpeakingScroll(fraction: CGFloat) {
+        guard viewModel.isSpeaking else { return }
+        let scrollable = max(contentHeight - viewportHeight, 0)
+        guard scrollable > 0 else { return }
+        let targetOffset = CGFloat(-1) * fraction * scrollable
+        withAnimation(.easeInOut(duration: 0.25)) {
+            scrollOffset = targetOffset
+        }
     }
 
     // MARK: - P0-02 阅读进度追踪与断点续读

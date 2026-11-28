@@ -157,7 +157,8 @@ enum TextHighlightAnalyzer {
     }
 
     /// 与 ArticleReaderTextView.buildFullText() 完全一致的文本拼接，确保 range 对齐。
-    private static func composedText(from content: String) -> String {
+    /// P0-03: 供朗读分句复用，使 currentSentenceRange 与正文 attributedText 的 UTF-16 偏移一致。
+    static func composedText(from content: String) -> String {
         let paragraphs = ArticleReaderTextView.splitIntoParagraphs(content)
         var text = ""
         for (index, paragraph) in paragraphs.enumerated() {

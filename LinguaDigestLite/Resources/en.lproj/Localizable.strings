@@ -533,3 +533,9 @@
 "reader.fontSizeDecrease" = "Decrease font size";
 "reader.fontSizeIncrease" = "Increase font size";
 "reader.highlightSection" = "Vocabulary Highlight";
+
+/* === P0-03: Sentence-by-sentence playback === */
+"action.speakFromHere" = "Read from Here";
+"reader.sentenceProgress" = "Sentence %d / %d";
+"reader.repeatSentence" = "Repeat Sentence";
+"speech.speed" = "Speed";
