@@ -20,6 +20,18 @@ struct ReaderView: View {
     @ObservedObject private var userSettings = UserSettings.shared
     @Environment(\.dismiss) private var dismiss
 
+    // P0-02: 阅读进度追踪与断点续读
+    @State private var showingQuickSettings = false
+    @State private var scrollOffset: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
+    @State private var lastSavedProgress: Double = 0
+    @State private var progressSaveTask: Task<Void, Never>?
+    @State private var hasRestoredPosition = false
+    @State private var showingRestoreHint = false
+    @State private var restoredProgress: Int = 0
+    @State private var scrollToTopRequest: Int = 0
+
     init(article: Article) {
         self.article = article
         self._viewModel = StateObject(wrappedValue: ReaderViewModel(article: article))
@@ -42,6 +54,47 @@ struct ReaderView: View {
                 // 单词悬浮卡片
                 if viewModel.showingWordDefinition {
                     wordFloatingCard
+                }
+
+                // P0-02: 断点续读提示（顶部）
+                if showingRestoreHint {
+                    VStack {
+                        HStack(spacing: 12) {
+                            Image(systemName: "bookmark.fill")
+                                .foregroundColor(.accentColor)
+                            Text(String(format: L("reader.restorePosition"), restoredProgress))
+                                .font(.subheadline)
+                            Spacer()
+                            Button {
+                                withAnimation {
+                                    scrollToTopRequest += 1
+                                    showingRestoreHint = false
+                                }
+                            } label: {
+                                Text(L("reader.backToTop"))
+                                    .font(.subheadline)
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(.borderless)
+                            Button {
+                                withAnimation { showingRestoreHint = false }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color(hex: theme.cardBackgroundColor).opacity(0.96))
+                        .cornerRadius(12)
+                        .shadow(radius: 4)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(10)
                 }
             }
             .navigationTitle("")
@@ -74,6 +127,14 @@ struct ReaderView: View {
                         Image(systemName: viewModel.isSpeaking ? "stop.fill" : "speaker.wave.3")
                     }
 
+                    // P0-02: Aa 快捷设置
+                    Button {
+                        showingQuickSettings = true
+                    } label: {
+                        Image(systemName: "textformat.size")
+                            .accessibilityLabel(L("reader.quickSettings"))
+                    }
+
                     // 更多选项
                     Menu {
                         Button {
@@ -103,6 +164,9 @@ struct ReaderView: View {
             }
             .onDisappear {
                 viewModel.stopSpeaking()
+                // P0-02: 离开时强制保存最终进度
+                progressSaveTask?.cancel()
+                saveCurrentProgress()
             }
             .sheet(isPresented: $viewModel.showingSystemDictionarySheet, onDismiss: {
                 viewModel.closeWordDefinition()
@@ -127,6 +191,10 @@ struct ReaderView: View {
             }
             .sheet(isPresented: $viewModel.showingSentenceSaveSheet) {
                 SentenceSaveSheet(viewModel: viewModel)
+            }
+            // P0-02: Aa 快捷设置半屏面板
+            .sheet(isPresented: $showingQuickSettings) {
+                ReaderQuickSettingsSheet()
             }
         }
     }
@@ -181,18 +249,65 @@ struct ReaderView: View {
                 }
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        readingHeroCard
-                        if let summary = viewModel.displaySummary {
-                            summaryCard(summary)
+                    ScrollViewReader { proxy in
+                        // P0-02: 读取滚动偏移（顶部探针，滚动后 minY 变负）
+                        GeometryReader { probe in
+                            Color.clear.preference(
+                                key: ScrollOffsetPreferenceKey.self,
+                                value: probe.frame(in: .named("readerScroll")).minY
+                            )
                         }
-                        articleBodyCard
+                        .frame(width: 0, height: 0)
+
+                        VStack(alignment: .leading, spacing: 22) {
+                            readingHeroCard
+                            if let summary = viewModel.displaySummary {
+                                summaryCard(summary)
+                            }
+                            articleBodyCard
+                                .id("articleBodyCard")
+                        }
+                        .frame(maxWidth: 760)
+                        .padding(.horizontal, userSettings.readingSettings.marginSize)
+                        .padding(.top, 18)
+                        .padding(.bottom, viewModel.isSpeaking ? 120 : 40)
+                        .id("contentRoot")
+                        .background(
+                            GeometryReader { contentProbe in
+                                Color.clear.preference(
+                                    key: ContentHeightPreferenceKey.self,
+                                    value: contentProbe.size.height
+                                )
+                            }
+                        )
+                        // P0-02: 内容加载完成后恢复上次阅读位置
+                        .onChange(of: viewModel.isLoadingContent) { loading in
+                            if !loading {
+                                restorePositionIfNeeded(proxy: proxy)
+                            }
+                        }
+                        // P0-02: 回到顶部请求
+                        .onChange(of: scrollToTopRequest) { _ in
+                            withAnimation {
+                                proxy.scrollTo("contentRoot", anchor: .top)
+                            }
+                        }
                     }
-                    .frame(maxWidth: 760)
-                    .padding(.horizontal, userSettings.readingSettings.marginSize)
-                    .padding(.top, 18)
-                    .padding(.bottom, viewModel.isSpeaking ? 120 : 40)
                 }
+                .coordinateSpace(name: "readerScroll")
+                .overlay(
+                    GeometryReader { viewportProbe in
+                        Color.clear.preference(
+                            key: ViewportHeightPreferenceKey.self,
+                            value: viewportProbe.size.height
+                        )
+                    }
+                )
+                .onPreferenceChange(ScrollOffsetPreferenceKey.self) { offset in
+                    handleScrollOffsetChange(offset)
+                }
+                .onPreferenceChange(ContentHeightPreferenceKey.self) { contentHeight = $0 }
+                .onPreferenceChange(ViewportHeightPreferenceKey.self) { viewportHeight = $0 }
             }
         }
     }
@@ -711,6 +826,71 @@ struct ReaderView: View {
         viewModel.lookupWord(word, near: characterIndex)
     }
 
+    // MARK: - P0-02 阅读进度追踪与断点续读
+
+    /// 处理滚动偏移：计算进度并防抖保存（≥2% 变化或停 500ms）
+    private func handleScrollOffsetChange(_ offset: CGFloat) {
+        scrollOffset = offset
+        let scrollable = max(contentHeight - viewportHeight, 1)
+        let rawProgress = Double(-offset / scrollable)
+        let progress = min(1.0, max(0.0, rawProgress))
+
+        // 变化小于 2% 时仅重置防抖计时器，不立即写库
+        if abs(progress - lastSavedProgress) >= 0.02 {
+            scheduleProgressSave(progress)
+        } else {
+            progressSaveTask?.cancel()
+            progressSaveTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !Task.isCancelled {
+                    saveCurrentProgress()
+                }
+            }
+        }
+    }
+
+    /// 防抖保存阅读进度
+    private func scheduleProgressSave(_ progress: Double) {
+        progressSaveTask?.cancel()
+        progressSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if !Task.isCancelled {
+                saveCurrentProgress()
+            }
+        }
+    }
+
+    /// 立即保存当前进度到数据库（主线程）
+    private func saveCurrentProgress() {
+        let scrollable = max(contentHeight - viewportHeight, 1)
+        let rawProgress = Double(-scrollOffset / scrollable)
+        let progress = min(1.0, max(0.0, rawProgress))
+        lastSavedProgress = progress
+        viewModel.updateReadingProgress(progress)
+    }
+
+    /// 内容加载完成后恢复上次阅读位置（仅一次，进度在 5%~98% 之间）
+    private func restorePositionIfNeeded(proxy: ScrollViewProxy) {
+        guard !hasRestoredPosition else { return }
+        hasRestoredPosition = true
+
+        let savedProgress = viewModel.article.readingProgress
+        guard savedProgress > 0.05, savedProgress < 0.98 else { return }
+
+        restoredProgress = Int((savedProgress * 100).rounded())
+        lastSavedProgress = savedProgress
+
+        // 等待正文布局完成后，按锚点定位到正文区域（生词高亮/段落均在正文卡内）。
+        // ScrollViewProxy 只支持按视图锚点滚动，这里用正文卡作为恢复落点。
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            withAnimation {
+                proxy.scrollTo("articleBodyCard", anchor: .top)
+            }
+            showingRestoreHint = true
+        }
+    }
+
     /// 分享文章
     private func shareArticle() {
         // P0-08: 非法链接不再强制解包，回退为分享纯文本标题。
@@ -754,6 +934,32 @@ private extension View {
 #else
         self
 #endif
+    }
+}
+
+// MARK: - P0-02 阅读进度 PreferenceKey
+
+/// 滚动偏移（以 readerScroll 坐标空间的 minY 为准，向上滚动为负值）
+private struct ScrollOffsetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+/// 正文内容总高度
+private struct ContentHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// 可视区域高度
+private struct ViewportHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 

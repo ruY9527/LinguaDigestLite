@@ -541,6 +541,14 @@ struct ArticleRowView: View {
                         .lineLimit(2)
                 }
 
+                // P0-02: 阅读进度细条（0% < progress < 100% 时展示）
+                if article.readingProgress > 0 && article.readingProgress < 1 {
+                    ProgressView(value: article.readingProgress)
+                        .progressViewStyle(.linear)
+                        .frame(height: 2)
+                        .tint(.accentColor)
+                }
+
                 // 元信息
                 HStack(spacing: 8) {
                     if article.isFavorite {

@@ -73,6 +73,7 @@
 		A1000053 /* DictionaryImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000054; };
 		P0DIFBF /* WordDifficultyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0DIFFR; };
 		P0ANABF /* TextHighlightAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0ANAFR; };
+		P0QSBF /* ReaderQuickSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0QSFR; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -128,6 +129,7 @@
 		A2000036 /* RSSParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RSSParser.swift; sourceTree = "<group>"; };
 		P0DIFFR /* WordDifficultyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDifficultyService.swift; sourceTree = "<group>"; };
 		P0ANAFR /* TextHighlightAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextHighlightAnalyzer.swift; sourceTree = "<group>"; };
+		P0QSFR /* ReaderQuickSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderQuickSettingsSheet.swift; sourceTree = "<group>"; };
 		A2000037 /* ArticleReaderTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleReaderTextView.swift; sourceTree = "<group>"; };
 		A2000038 /* CategoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryViews.swift; sourceTree = "<group>"; };
 		A2000039 /* FontPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontPickerView.swift; sourceTree = "<group>"; };
@@ -242,6 +244,7 @@
 				A2000047 /* VocabularyLevelPickerView.swift */,
 				A2000048 /* VocabularyRowView.swift */,
 				A2000049 /* VoicePickerView.swift */,
+				P0QSFR /* ReaderQuickSettingsSheet.swift */,
 				A5000010 /* Components */,
 				A5000011 /* DictionaryImport */,
 			);
@@ -461,6 +464,7 @@
 				A1000051 /* DictionaryExportSheet.swift in Sources */,
 				A1000052 /* DictionaryFormatGuideSheet.swift in Sources */,
 				A1000053 /* DictionaryImportSheet.swift in Sources */,
+				P0QSBF /* ReaderQuickSettingsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

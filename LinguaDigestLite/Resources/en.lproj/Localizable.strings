@@ -524,3 +524,12 @@
 "difficulty.medium" = "Moderate";
 "difficulty.hard" = "Hard";
 "difficulty.summary" = "Difficulty %@ · New words %d%%";
+
+/* P0-02 Reader quick settings and resume reading */
+"reader.quickSettings" = "Reading Settings";
+"reader.done" = "Done";
+"reader.restorePosition" = "Resumed from last position (%d%%)";
+"reader.backToTop" = "Back to Top";
+"reader.fontSizeDecrease" = "Decrease font size";
+"reader.fontSizeIncrease" = "Increase font size";
+"reader.highlightSection" = "Vocabulary Highlight";

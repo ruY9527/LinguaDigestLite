@@ -195,6 +195,13 @@ class ReaderViewModel: ObservableObject {
         article.isRead = true
     }
 
+    /// P0-02: 持久化阅读进度（由 View 防抖后在主线程调用）
+    func updateReadingProgress(_ progress: Double) {
+        let clamped = min(1.0, max(0.0, progress))
+        databaseManager.updateReadingProgress(article, progress: clamped)
+        article.readingProgress = clamped
+    }
+
     /// 切换收藏状态
     func toggleFavorite() {
         // 确保文章包含最新内容再收藏（快照会保存完整内容）

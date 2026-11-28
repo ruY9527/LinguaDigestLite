@@ -524,3 +524,12 @@
 "difficulty.medium" = "适中";
 "difficulty.hard" = "较难";
 "difficulty.summary" = "难度 %@ · 生词率 %d%%";
+
+/* P0-02 阅读器快捷设置与断点续读 */
+"reader.quickSettings" = "阅读设置";
+"reader.done" = "完成";
+"reader.restorePosition" = "已恢复上次阅读位置（%d%%）";
+"reader.backToTop" = "回到顶部";
+"reader.fontSizeDecrease" = "减小字号";
+"reader.fontSizeIncrease" = "增大字号";
+"reader.highlightSection" = "生词高亮";
