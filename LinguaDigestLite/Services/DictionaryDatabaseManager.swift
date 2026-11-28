@@ -8,6 +8,16 @@
 import Foundation
 import SQLite3
 
+/// ECDICT 原始词频 / 考纲数据（供智能生词高亮批量查询使用）
+struct WordFrequencyRecord {
+    let word: String
+    let oxford: Int
+    let collins: Int
+    let frq: Int
+    let bnc: Int
+    let tag: String?
+}
+
 /// 词典数据库管理服务
 class DictionaryDatabaseManager {
     static let shared = DictionaryDatabaseManager()
@@ -235,6 +245,64 @@ class DictionaryDatabaseManager {
     /// 更新词条总数（仅在 init 单线程阶段调用）
     private func updateEntryCount() {
         entryCount = ecdictEntryCountUnlocked()
+    }
+
+    // MARK: - 批量词频查询（P0-01 智能高亮）
+
+    /// 批量查询 ECDICT 词频/考纲数据，分批 `IN (?, ...)` 以避免 N+1。
+    /// 结果按小写规范化后的单词作为 key。全程走 dbQueue 串行化。
+    /// - Parameter words: 待查询单词集合（大小写不敏感）。
+    /// - Returns: 命中单词 -> 词频记录字典。
+    func batchQueryWordFrequency(words: Set<String>) -> [String: WordFrequencyRecord] {
+        let normalized = Set(words.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty })
+        guard !normalized.isEmpty else { return [:] }
+
+        return dbQueue.sync {
+            guard let database = ecdictDb else { return [:] }
+
+            var result: [String: WordFrequencyRecord] = [:]
+            let allWords = Array(normalized)
+            let batchSize = 400 // 远低于 SQLite 变量上限，兼顾语句长度
+
+            var cursor = 0
+            while cursor < allWords.count {
+                let end = min(cursor + batchSize, allWords.count)
+                let slice = Array(allWords[cursor..<end])
+                let placeholders = Array(repeating: "?", count: slice.count).joined(separator: ",")
+                let sql = "SELECT word, oxford, collins, frq, bnc, tag FROM stardict WHERE word IN (\(placeholders))"
+
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(database, sql, -1, &stmt, nil) == SQLITE_OK {
+                    for (index, word) in slice.enumerated() {
+                        bindText(stmt, Int32(index + 1), word)
+                    }
+                    while sqlite3_step(stmt) == SQLITE_ROW {
+                        guard let word = columnText(stmt, 0) else { continue }
+                        let record = WordFrequencyRecord(
+                            word: word,
+                            oxford: Int(sqlite3_column_int(stmt, 1)),
+                            collins: Int(sqlite3_column_int(stmt, 2)),
+                            frq: Int(sqlite3_column_int(stmt, 3)),
+                            bnc: Int(sqlite3_column_int(stmt, 4)),
+                            tag: columnText(stmt, 5)
+                        )
+                        // 低频词/重复词保留词频最小的那条，代表更常用的释义
+                        if let existing = result[word] {
+                            if record.frq < existing.frq {
+                                result[word] = record
+                            }
+                        } else {
+                            result[word] = record
+                        }
+                    }
+                }
+                sqlite3_finalize(stmt)
+                cursor = end
+            }
+
+            return result
+        }
     }
 
     // MARK: - ECDICT 查询

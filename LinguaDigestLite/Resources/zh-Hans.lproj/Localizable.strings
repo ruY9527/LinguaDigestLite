@@ -518,3 +518,9 @@
 "import.error.csvEmpty" = "CSV 文件为空";
 "import.error.csvMissingField" = "CSV 缺少必要字段：%@";
 "import.error.addEntryFailed" = "无法添加词条：%@";
+
+/* === P0-01: 智能生词高亮与难度评估 === */
+"difficulty.easy" = "容易";
+"difficulty.medium" = "适中";
+"difficulty.hard" = "较难";
+"difficulty.summary" = "难度 %@ · 生词率 %d%%";

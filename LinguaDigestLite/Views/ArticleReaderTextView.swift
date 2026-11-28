@@ -18,6 +18,9 @@ struct ArticleReaderTextView: UIViewRepresentable {
     let fontName: String?
     let textColor: UIColor
     let backgroundColor: UIColor
+    /// P0-01：智能高亮（range 基于与 buildFullText 一致的拼接文本）
+    let highlights: [HighlightToken]
+    let autoHighlightEnabled: Bool
     /// 双击单词回调：单词、屏幕坐标、单词在全文 UTF-16 中的字符偏移
     let onWordDoubleTap: (String, CGPoint, Int) -> Void
     let onCloseWordDefinition: () -> Void
@@ -39,7 +42,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
         refreshCoordinator(context.coordinator, textView: textView)
         context.coordinator.fingerprint = Self.fingerprint(
             content: content, fontSize: fontSize, lineHeight: lineHeight,
-            paragraphSpacing: paragraphSpacing, fontName: fontName, textColor: textColor
+            paragraphSpacing: paragraphSpacing, fontName: fontName, textColor: textColor,
+            highlights: highlights, autoHighlightEnabled: autoHighlightEnabled
         )
 
         // 双击手势识别器（查单词）
@@ -70,7 +74,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
         // 仅当正文或排版参数真正变化时才重绘，避免 SwiftUI 任意重绘清空用户选区
         let newFingerprint = Self.fingerprint(
             content: content, fontSize: fontSize, lineHeight: lineHeight,
-            paragraphSpacing: paragraphSpacing, fontName: fontName, textColor: textColor
+            paragraphSpacing: paragraphSpacing, fontName: fontName, textColor: textColor,
+            highlights: highlights, autoHighlightEnabled: autoHighlightEnabled
         )
         if context.coordinator.fingerprint != newFingerprint {
             textView.attributedText = buildFullText()
@@ -108,7 +113,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
 
     private static func fingerprint(
         content: String, fontSize: CGFloat, lineHeight: CGFloat,
-        paragraphSpacing: CGFloat, fontName: String?, textColor: UIColor
+        paragraphSpacing: CGFloat, fontName: String?, textColor: UIColor,
+        highlights: [HighlightToken], autoHighlightEnabled: Bool
     ) -> Coordinator.Fingerprint {
         Coordinator.Fingerprint(
             content: content,
@@ -116,7 +122,9 @@ struct ArticleReaderTextView: UIViewRepresentable {
             lineHeight: lineHeight,
             paragraphSpacing: paragraphSpacing,
             fontName: fontName,
-            colorKey: Coordinator.colorKey(textColor)
+            colorKey: Coordinator.colorKey(textColor),
+            // 高亮关闭时忽略 token 内容，仅用开关状态参与指纹，避免关闭后切换 token 仍重绘
+            highlightKey: autoHighlightEnabled ? Coordinator.highlightKey(highlights) : "off"
         )
     }
 
@@ -144,6 +152,28 @@ struct ArticleReaderTextView: UIViewRepresentable {
             paragraphAttr.addAttribute(.foregroundColor, value: textColor, range: fullRange)
             paragraphAttr.addAttribute(.paragraphStyle, value: paragraphStyle, range: fullRange)
             result.append(paragraphAttr)
+        }
+
+        // P0-01：应用智能高亮。token 的 range 基于与 composedText 一致的拼接文本，
+        // 这里逐条裁剪到有效范围，避免越界崩溃。
+        if autoHighlightEnabled && !highlights.isEmpty {
+            let amber = UIColor(red: 0.85, green: 0.55, blue: 0.10, alpha: 1.0)
+            let blue = UIColor(red: 0.20, green: 0.45, blue: 0.85, alpha: 0.75)
+            for token in highlights {
+                let location = max(0, token.range.location)
+                let upperBound = min(result.length, token.range.location + token.range.length)
+                guard upperBound > location else { continue }
+                let safeRange = NSRange(location: location, length: upperBound - location)
+                switch token.kind {
+                case .savedVocabulary:
+                    result.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: safeRange)
+                    result.addAttribute(.underlineColor, value: amber, range: safeRange)
+                case .aboveLevel:
+                    let style: NSUnderlineStyle = [.patternDot, .single]
+                    result.addAttribute(.underlineStyle, value: style.rawValue, range: safeRange)
+                    result.addAttribute(.underlineColor, value: blue, range: safeRange)
+                }
+            }
         }
 
         return result
@@ -217,6 +247,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
             let paragraphSpacing: CGFloat
             let fontName: String?
             let colorKey: String
+            let highlightKey: String
         }
 
         var fingerprint: Fingerprint?
@@ -259,6 +290,17 @@ struct ArticleReaderTextView: UIViewRepresentable {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             color.getRed(&r, green: &g, blue: &b, alpha: &a)
             return "\(r),\(g),\(b),\(a)"
+        }
+
+        /// 将高亮 token 列表序列化为稳定指纹字符串（顺序敏感）。
+        static func highlightKey(_ tokens: [HighlightToken]) -> String {
+            var parts: [String] = []
+            parts.reserveCapacity(tokens.count)
+            for token in tokens {
+                let kind = token.kind == .savedVocabulary ? "s" : "a"
+                parts.append("\(kind):\(token.range.location):\(token.range.length)")
+            }
+            return parts.joined(separator: "|")
         }
 
         func handleClearSelectionIfNeeded(requestID: Int, textView: UITextView) {

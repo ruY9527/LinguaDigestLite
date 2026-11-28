@@ -205,6 +205,13 @@ struct ReaderView: View {
             HStack(spacing: 10) {
                 ReaderMetaPill(icon: "clock", text: String(format: L("meta.readTime"), viewModel.estimatedReadingMinutes))
                 ReaderMetaPill(icon: "text.justify", text: String(format: L("vocab.countSuffix"), viewModel.content.split(whereSeparator: \.isWhitespace).count))
+                // P0-01：分析完成后展示生词率 / 难度胶囊
+                if let stats = viewModel.difficultyStats {
+                    ReaderMetaPill(
+                        icon: "chart.bar",
+                        text: String(format: L("difficulty.summary"), stats.levelLabel, Int((stats.difficultyRate * 100).rounded()))
+                    )
+                }
                 if let author = viewModel.article.author, !author.isEmpty {
                     ReaderMetaPill(icon: "person", text: author)
                 }
@@ -261,6 +268,8 @@ struct ReaderView: View {
             fontName: userSettings.readingSettings.fontName,
             textColor: UIColor(hex: theme.textColor),
             backgroundColor: UIColor.clear,
+            highlights: viewModel.highlights,
+            autoHighlightEnabled: userSettings.readingSettings.autoHighlightNewWords,
             onWordDoubleTap: { word, position, characterIndex in
                 handleWordDoubleTap(word, position: position, characterIndex: characterIndex)
             },

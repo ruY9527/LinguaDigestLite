@@ -71,6 +71,8 @@
 		A1000051 /* DictionaryExportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000052; };
 		A1000052 /* DictionaryFormatGuideSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000053; };
 		A1000053 /* DictionaryImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000054; };
+		P0DIFBF /* WordDifficultyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0DIFFR; };
+		P0ANABF /* TextHighlightAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0ANAFR; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -124,6 +126,8 @@
 		A2000034 /* HTMLEntityDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLEntityDecoder.swift; sourceTree = "<group>"; };
 		A2000035 /* HTMLContentExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLContentExtractor.swift; sourceTree = "<group>"; };
 		A2000036 /* RSSParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RSSParser.swift; sourceTree = "<group>"; };
+		P0DIFFR /* WordDifficultyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDifficultyService.swift; sourceTree = "<group>"; };
+		P0ANAFR /* TextHighlightAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextHighlightAnalyzer.swift; sourceTree = "<group>"; };
 		A2000037 /* ArticleReaderTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleReaderTextView.swift; sourceTree = "<group>"; };
 		A2000038 /* CategoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryViews.swift; sourceTree = "<group>"; };
 		A2000039 /* FontPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontPickerView.swift; sourceTree = "<group>"; };
@@ -299,6 +303,8 @@
 				A2000034 /* HTMLEntityDecoder.swift */,
 				A2000035 /* HTMLContentExtractor.swift */,
 				A2000036 /* RSSParser.swift */,
+				P0DIFFR /* WordDifficultyService.swift */,
+				P0ANAFR /* TextHighlightAnalyzer.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -435,6 +441,8 @@
 				A1000033 /* HTMLEntityDecoder.swift in Sources */,
 				A1000034 /* HTMLContentExtractor.swift in Sources */,
 				A1000035 /* RSSParser.swift in Sources */,
+				P0DIFBF /* WordDifficultyService.swift in Sources */,
+				P0ANABF /* TextHighlightAnalyzer.swift in Sources */,
 				A1000036 /* ArticleReaderTextView.swift in Sources */,
 				A1000037 /* CategoryViews.swift in Sources */,
 				A1000038 /* FontPickerView.swift in Sources */,

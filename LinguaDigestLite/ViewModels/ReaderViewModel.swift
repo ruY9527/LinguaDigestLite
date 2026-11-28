@@ -27,6 +27,10 @@ class ReaderViewModel: ObservableObject {
     @Published private(set) var speakingProgress: Double = 0.0
     @Published var currentReadingProgress: Double?
 
+    // P0-01：智能生词高亮与难度评估
+    @Published private(set) var highlights: [HighlightToken] = []
+    @Published private(set) var difficultyStats: ArticleDifficultyStats?
+
     // 单词查询相关
     @Published var showingWordDefinition: Bool = false
     @Published var showingSystemDictionarySheet: Bool = false
@@ -55,7 +59,11 @@ class ReaderViewModel: ObservableObject {
     private let feedService = FeedService.shared
     private let dictionaryService = DictionaryService.shared
     private let speechService = SpeechService.shared
+    /// P0-01：监听设置变化以实时刷新高亮（autoHighlightNewWords / vocabularyLevel）
+    private let userSettings = UserSettings.shared
     private var cancellables = Set<AnyCancellable>()
+    /// P0-01：高亮分析任务递增令牌，避免旧任务结果覆盖新内容
+    private var analysisToken: UInt64 = 0
 
     /// P2-02: 初始化时缓存来源名称，避免每次渲染都 fetchAllFeeds()
     private let cachedSourceName: String
@@ -96,6 +104,17 @@ class ReaderViewModel: ObservableObject {
                 self?.clearSelectionRequestID += 1
             }
             .store(in: &cancellables)
+
+        // P0-01：设置变化（高亮开关 / 词汇等级）时后台重新分析，实时更新高亮
+        userSettings.$readingSettings
+            .map { ($0.autoHighlightNewWords, $0.vocabularyLevel) }
+            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.scheduleHighlightAnalysis()
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: - 文章内容
@@ -114,6 +133,7 @@ class ReaderViewModel: ObservableObject {
                     self.content = existingContent
                     self.isLoadingContent = false
                 }
+                self.scheduleHighlightAnalysis()
             } else {
                 do {
                     let (fullContent, htmlContent) = try await feedService.fetchFullArticleContent(from: article.link)
@@ -125,11 +145,45 @@ class ReaderViewModel: ObservableObject {
                         self.databaseManager.updateArticle(self.article)
                         self.isLoadingContent = false
                     }
+                    self.scheduleHighlightAnalysis()
                 } catch {
                     await MainActor.run {
                         self.content = self.bestAvailableLocalContent()
                         self.isLoadingContent = false
                     }
+                    self.scheduleHighlightAnalysis()
+                }
+            }
+        }
+    }
+
+    // MARK: - 智能高亮分析（P0-01）
+
+    /// 在后台任务中分析正文高亮与难度，完成后回主线程写回 @Published。
+    /// 关闭高亮开关时清空已有高亮，跳过后台计算。
+    func scheduleHighlightAnalysis() {
+        // 所有 @Published 与令牌读写统一在主 actor 执行，后台仅做纯计算。
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            self.analysisToken &+= 1
+            let token = self.analysisToken
+
+            let settings = self.userSettings.readingSettings
+            let text = self.content
+            guard settings.autoHighlightNewWords, !text.isEmpty else {
+                self.highlights = []
+                self.difficultyStats = nil
+                return
+            }
+            let level = settings.vocabularyLevel
+
+            // NLP 分析放到后台，3000 词长文不阻塞主线程
+            Task.detached(priority: .userInitiated) {
+                let result = TextHighlightAnalyzer.analyze(content: text, level: level)
+                await MainActor.run {
+                    guard token == self.analysisToken else { return } // 丢弃过期结果
+                    self.highlights = result.tokens
+                    self.difficultyStats = result.stats
                 }
             }
         }
@@ -338,6 +392,11 @@ class ReaderViewModel: ObservableObject {
         )
 
         databaseManager.addVocabulary(vocabulary)
+
+        // P0-01：加入生词本后立即使未掌握词缓存失效并重分析，
+        // 文中该词的样式从「超纲高亮」更新为「生词本高亮」。
+        WordDifficultyService.shared.invalidateSavedWords()
+        scheduleHighlightAnalysis()
     }
 
     var selectableCategoriesForWord: [VocabularyCategory] {

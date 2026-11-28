@@ -518,3 +518,9 @@
 "import.error.csvEmpty" = "CSV file is empty";
 "import.error.csvMissingField" = "CSV missing required field: %@";
 "import.error.addEntryFailed" = "Unable to add entry: %@";
+
+/* === P0-01: Smart vocabulary highlighting and difficulty === */
+"difficulty.easy" = "Easy";
+"difficulty.medium" = "Moderate";
+"difficulty.hard" = "Hard";
+"difficulty.summary" = "Difficulty %@ · New words %d%%";
