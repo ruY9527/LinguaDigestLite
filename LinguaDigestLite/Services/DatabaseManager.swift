@@ -216,6 +216,41 @@ class DatabaseManager {
         try? db?.execute("ALTER TABLE vocabulary ADD COLUMN categoryIds TEXT")
     }
 
+    // MARK: - Restore (P2-01)
+
+    /// Atomically replaces the live database with a validated snapshot.
+    /// Keeps a `.bak` hot backup of the current database and rolls back to it
+    /// on any failure. Must be called from the main thread so view models can
+    /// safely react to the reconnect.
+    func replaceDatabase(with snapshotPath: String) throws {
+        let fm = FileManager.default
+        let backupPath = dbPath + ".bak"
+
+        // 1. Hot-backup the current database before touching anything.
+        try db?.backup(to: backupPath)
+        // 2. Drop the current handle so the file is no longer open.
+        db = nil
+
+        do {
+            try fm.removeItem(atPath: dbPath)
+            try fm.moveItem(atPath: snapshotPath, to: dbPath)
+            db = try SQLiteHelper(path: dbPath)
+            try createTables()
+            sanitizeLiteralNilValues()
+            syncBuiltInFeeds()
+            // Restore succeeded; the rollback copy is no longer needed.
+            try? fm.removeItem(atPath: backupPath)
+        } catch {
+            // Roll back to the pre-restore hot backup.
+            try? fm.removeItem(atPath: dbPath)
+            if fm.fileExists(atPath: backupPath) {
+                try? fm.moveItem(atPath: backupPath, to: dbPath)
+            }
+            db = try? SQLiteHelper(path: dbPath)
+            throw error
+        }
+    }
+
     func sanitizeLiteralNilValues() {
         let cleanupStatements = [
             "UPDATE feeds SET description = NULL WHERE description = 'nil'",

@@ -160,6 +160,43 @@ class SQLiteHelper {
         return Int(sqlite3_changes(db))
     }
 
+    // MARK: - Backup & Integrity (P2-01)
+
+    /// Writes a consistent, self-contained snapshot of this database to
+    /// `destinationPath` via SQLite's `VACUUM INTO`. The online VACUUM merges
+    /// the WAL into the destination, so the copy is safe to ship/AirDrop even
+    /// while the app is running. Must run outside a transaction: the recursive
+    /// lock serializes this against every other statement on the handle.
+    @discardableResult
+    func backup(to destinationPath: String) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard db != nil else { throw SQLiteError.databaseNotOpen }
+        // VACUUM INTO takes a SQL literal, not a bound parameter. Escape single
+        // quotes so a path can never break out of the literal.
+        let escaped = destinationPath.replacingOccurrences(of: "'", with: "''")
+        return try execute("VACUUM INTO '\(escaped)'")
+    }
+
+    /// `PRAGMA integrity_check` returns exactly one `ok` row for a healthy db.
+    func isIntegrityOK() -> Bool {
+        guard let rows = try? query("PRAGMA integrity_check") else { return false }
+        guard rows.count == 1 else { return false }
+        return (rows.first?["integrity_check"] as? String)?.lowercased() == "ok"
+    }
+
+    /// Verifies that a snapshot at `path` is a readable SQLite database with all
+    /// required application tables, without touching the live connection.
+    static func isRestorableSnapshot(at path: String) -> Bool {
+        guard FileManager.default.fileExists(atPath: path),
+              let probe = try? SQLiteHelper(path: path) else { return false }
+        guard probe.isIntegrityOK() else { return false }
+        guard let rows = try? probe.query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('feeds','articles','vocabulary','categories','saved_sentences')"
+        ) else { return false }
+        return Set(rows.compactMap { $0["name"] as? String }).count == 5
+    }
+
     // MARK: - Private
 
     private var lastError: String {

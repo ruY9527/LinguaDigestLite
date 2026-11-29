@@ -30,6 +30,8 @@ struct SettingsView: View {
     @State private var showingResetConfirmation: Bool = false
     // P1-03: AI 设置面板
     @State private var showingAISettings: Bool = false
+    // P2-01: 数据备份与恢复
+    @State private var showingBackupRestore: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -52,12 +54,18 @@ struct SettingsView: View {
                 // P1-03: BYOK AI 深度精读助手
                 aiSettingsSection
 
+                // P2-01: 数据备份与恢复
+                backupRestoreSection
+
                 // 关于
                 aboutSection
             }
             .navigationTitle(L("nav.settings"))
             .sheet(isPresented: $showingAISettings) {
                 AISettingsView()
+            }
+            .sheet(isPresented: $showingBackupRestore) {
+                BackupRestoreSheet()
             }
             .sheet(isPresented: $showingDictionaryImport) {
                 DictionaryImportSheet(
@@ -491,6 +499,30 @@ struct SettingsView: View {
             .buttonStyle(.plain)
         } footer: {
             Text(L("ai.privacy.hint"))
+                .font(.caption)
+        }
+    }
+
+    /// P2-01: 数据备份与恢复入口
+    private var backupRestoreSection: some View {
+        Section {
+            Button {
+                showingBackupRestore = true
+            } label: {
+                HStack {
+                    Image(systemName: "externaldrive.fill")
+                        .foregroundColor(.blue)
+                    Text(L("backup.title"))
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+        } footer: {
+            Text(L("backup.section.footer"))
                 .font(.caption)
         }
     }

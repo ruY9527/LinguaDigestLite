@@ -116,6 +116,16 @@ struct MainTabView: View {
         .onOpenURL { url in
             handleIncomingURL(url)
         }
+        // P2-01: 备份恢复完成后重新载入所有 ViewModel，避免展示旧句柄数据
+        .onReceive(
+            NotificationCenter.default.publisher(for: .didRestoreBackup)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
+            articleViewModel.loadArticles()
+            feedViewModel.loadFeeds()
+            vocabularyViewModel.reloadData()
+            sentenceViewModel.reloadData()
+        }
     }
 
     /// P1-04: 解析 URL Scheme 导入链接，抓取网页文章并立即打开阅读器。
