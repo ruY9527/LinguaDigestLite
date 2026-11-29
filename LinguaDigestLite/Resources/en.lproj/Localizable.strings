@@ -721,3 +721,22 @@
 
 /* P2-03: iPad split view / Widget */
 "ipad.selectArticle" = "Select an article on the left to start reading";
+
+/* P2-04: Shadowing practice */
+"shadow.title" = "Shadowing Practice";
+"shadow.permissionDenied" = "Microphone access is denied. Enable it in Settings to record your pronunciation.";
+"shadow.audioSessionFailed" = "Audio session error: %@";
+"shadow.recordStartFailed" = "Could not start recording.";
+"shadow.recordStartFailedDetail" = "Could not start recording: %@";
+"shadow.noRecording" = "No recording yet. Tap the microphone to record.";
+"shadow.playFailed" = "Playback failed: %@";
+"shadow.playOriginal" = "Original";
+"shadow.playOwn" = "My Voice";
+"shadow.record" = "Record";
+"shadow.stop" = "Stop";
+"shadow.recording" = "Recording…";
+"shadow.readyToPlay" = "Tap to compare your voice with the original.";
+"shadow.hint" = "Play the original, then record yourself and compare.";
+"shadow.error.title" = "Shadowing Error";
+"shadow.startPractice" = "Shadowing Practice";
+"shadow.action.practice" = "Shadowing Practice";

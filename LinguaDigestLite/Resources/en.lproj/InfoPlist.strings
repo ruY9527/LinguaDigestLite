@@ -1,0 +1,2 @@
+/* Microphone permission for shadowing practice */
+"NSMicrophoneUsageDescription" = "Used for shadowing practice to record your pronunciation.";

@@ -42,6 +42,7 @@
 		CC2D0E1F2A3B4C5D6E7F8A9B /* ecdict.db in Resources */ = {isa = PBXBuildFile; fileRef = CC1D0E1F2A3B4C5D6E7F8A9B /* ecdict.db */; };
 		L10N_BUILD_FILE /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = L10N_FILE_REF; };
 		L10N_STRINGS_BUILD /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = L10N_VARIANT_GROUP; };
+		P2IPLBUILD /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = P2IPLVARIANT; };
 		SH000002 /* SQLiteHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = SH000001; };
 		SQL00002 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = SQL00001; };
 		A1000027 /* FeedStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000028; };
@@ -98,6 +99,8 @@
 		P2CSBF /* CloudSyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2CSFR; };
 		P2SPBF /* WidgetSnapshotService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2SPFR; };
 		P2IPBF /* IPadArticleSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2IPFR; };
+		P2VRBF /* VoiceRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2VRFR; };
+		P2SSBF /* SentenceShadowingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2SSFR; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -142,6 +145,8 @@
 		SQL00001 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		L10N_EN_REF /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		L10N_ZH_REF /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		P2IPLEN_REF /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		P2IPLZH_REF /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		A2000028 /* FeedStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedStorage.swift; sourceTree = "<group>"; };
 		A2000029 /* ArticleStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleStorage.swift; sourceTree = "<group>"; };
 		A2000030 /* VocabularyStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyStorage.swift; sourceTree = "<group>"; };
@@ -196,6 +201,8 @@
 		P2CSFR /* CloudSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncSettingsView.swift; sourceTree = "<group>"; };
 		P2SPFR /* WidgetSnapshotService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotService.swift; sourceTree = "<group>"; };
 		P2IPFR /* IPadArticleSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadArticleSplitView.swift; sourceTree = "<group>"; };
+		P2VRFR /* VoiceRecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecordingService.swift; sourceTree = "<group>"; };
+		P2SSFR /* SentenceShadowingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceShadowingSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -206,6 +213,15 @@
 				L10N_ZH_REF /* zh-Hans */,
 			);
 			name = "Localizable.strings";
+			sourceTree = "<group>";
+		};
+		P2IPLVARIANT /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				P2IPLEN_REF /* en */,
+				P2IPLZH_REF /* zh-Hans */,
+			);
+			name = "InfoPlist.strings";
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */
@@ -317,6 +333,7 @@
 			children = (
 				A2000050 /* ReaderMetaPill.swift */,
 				A2000051 /* StatItem.swift */,
+				P2SSFR /* SentenceShadowingSheet.swift */,
 			);
 			name = Components;
 			path = Components;
@@ -389,6 +406,7 @@
 				P2BKFR /* BackupService.swift */,
 				P2CLFR /* CloudSyncService.swift */,
 				P2SPFR /* WidgetSnapshotService.swift */,
+				P2VRFR /* VoiceRecordingService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -407,6 +425,7 @@
 			children = (
 				CC1D0E1F2A3B4C5D6E7F8A9B /* ecdict.db */,
 				L10N_VARIANT_GROUP /* Localizable.strings */,
+				P2IPLVARIANT /* InfoPlist.strings */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -472,6 +491,7 @@
 			files = (
 				CC2D0E1F2A3B4C5D6E7F8A9B /* ecdict.db in Resources */,
 				L10N_STRINGS_BUILD /* Localizable.strings in Resources */,
+				P2IPLBUILD /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -570,6 +590,8 @@
 				P2CSBF /* CloudSyncSettingsView.swift in Sources */,
 				P2SPBF /* WidgetSnapshotService.swift in Sources */,
 				P2IPBF /* IPadArticleSplitView.swift in Sources */,
+				P2VRBF /* VoiceRecordingService.swift in Sources */,
+				P2SSBF /* SentenceShadowingSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

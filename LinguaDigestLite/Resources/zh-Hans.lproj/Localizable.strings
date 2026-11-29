@@ -721,3 +721,22 @@
 
 /* P2-03: iPad 双栏 / Widget */
 "ipad.selectArticle" = "从左侧选择一篇文章开始阅读";
+
+/* P2-04: Shadowing practice */
+"shadow.title" = "跟读练习";
+"shadow.permissionDenied" = "麦克风权限被拒绝，请在系统设置中开启后重试。";
+"shadow.audioSessionFailed" = "音频会话错误：%@";
+"shadow.recordStartFailed" = "无法开始录音。";
+"shadow.recordStartFailedDetail" = "无法开始录音：%@";
+"shadow.noRecording" = "还没有录音，点击麦克风开始录制。";
+"shadow.playFailed" = "播放失败：%@";
+"shadow.playOriginal" = "听原声";
+"shadow.playOwn" = "听自己";
+"shadow.record" = "录音";
+"shadow.stop" = "停止";
+"shadow.recording" = "录音中…";
+"shadow.readyToPlay" = "点击对比你的发音与原声。";
+"shadow.hint" = "先听原声，再录下自己的发音进行对比。";
+"shadow.error.title" = "跟读出错";
+"shadow.startPractice" = "跟读练习";
+"shadow.action.practice" = "跟读练习";

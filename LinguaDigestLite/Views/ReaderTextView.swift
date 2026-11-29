@@ -15,6 +15,8 @@ final class ReaderTextView: UITextView {
     var onSpeakFromSentence: ((NSRange) -> Void)?
     /// P1-03: 长按句子菜单「AI 语法解析」
     var onAnalyzeSentence: ((String, NSRange) -> Void)?
+    /// P2-04: 长按句子菜单「跟读练习」
+    var onShadowSentence: ((String) -> Void)?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -23,6 +25,7 @@ final class ReaderTextView: UITextView {
             UIMenuItem(title: L("action.save"), action: #selector(saveSelectedSentence(_:))),
             UIMenuItem(title: L("action.speakFromHere"), action: #selector(speakFromSelectedSentence(_:))),
             UIMenuItem(title: L("ai.action.analyzeSentence"), action: #selector(analyzeSelectedSentence(_:))),
+            UIMenuItem(title: L("shadow.action.practice"), action: #selector(shadowSelectedSentence(_:))),
             UIMenuItem(title: L("action.clearSelection"), action: #selector(clearTextSelection(_:)))
         ]
     }
@@ -32,6 +35,7 @@ final class ReaderTextView: UITextView {
             action == #selector(saveSelectedSentence(_:)) ||
             action == #selector(speakFromSelectedSentence(_:)) ||
             action == #selector(analyzeSelectedSentence(_:)) ||
+            action == #selector(shadowSelectedSentence(_:)) ||
             action == #selector(clearTextSelection(_:)) {
             return selectedRange.length > 0
         }
@@ -109,6 +113,14 @@ final class ReaderTextView: UITextView {
             self?.analyzeSelectedSentence(nil)
         }
 
+        // P2-04: 跟读练习
+        let shadowAction = UIAction(
+            title: L("shadow.action.practice"),
+            image: UIImage(systemName: "mic.circle")
+        ) { [weak self] _ in
+            self?.shadowSelectedSentence(nil)
+        }
+
         let clearSelectionAction = UIAction(
             title: L("action.clearSelection"),
             image: UIImage(systemName: "xmark.circle")
@@ -116,7 +128,7 @@ final class ReaderTextView: UITextView {
             self?.clearTextSelection(nil)
         }
 
-        return UIMenu(children: filteredActions + [copyAction, translateAction, saveSentenceAction, speakFromHereAction, analyzeAction, clearSelectionAction])
+        return UIMenu(children: filteredActions + [copyAction, translateAction, saveSentenceAction, speakFromHereAction, analyzeAction, shadowAction, clearSelectionAction])
     }
 
     @objc func translateSelectedText(_ sender: Any?) {
@@ -146,6 +158,14 @@ final class ReaderTextView: UITextView {
         let sourceText = attributedText?.string ?? text ?? ""
         let selectedText = (sourceText as NSString).substring(with: selectedRange)
         onAnalyzeSentence?(selectedText, selectedRange)
+    }
+
+    /// P2-04: 跟读练习选中句子
+    @objc func shadowSelectedSentence(_ sender: Any?) {
+        guard selectedRange.length > 0 else { return }
+        let sourceText = attributedText?.string ?? text ?? ""
+        let selectedText = (sourceText as NSString).substring(with: selectedRange)
+        onShadowSentence?(selectedText)
     }
 
     @objc func clearTextSelection(_ sender: Any?) {

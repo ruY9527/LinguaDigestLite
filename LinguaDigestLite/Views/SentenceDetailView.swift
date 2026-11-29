@@ -17,6 +17,8 @@ struct SentenceDetailView: View {
     @State private var editableNotes: String
     /// P1-09: 分类可编辑，本地维护选中集合
     @State private var selectedCategoryIds: Set<UUID>
+    /// P2-04: 跟读练习弹窗
+    @State private var showingShadowing = false
 
     init(sentence: SavedSentence, sentenceViewModel: SentenceViewModel) {
         self.sentence = sentence
@@ -35,6 +37,17 @@ struct SentenceDetailView: View {
                         .font(.body)
                         .foregroundColor(.primary)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    // P2-04: 跟读练习入口
+                    Button {
+                        showingShadowing = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "mic.circle")
+                            Text(L("shadow.startPractice"))
+                        }
+                        .foregroundColor(.accentColor)
+                    }
                 }
 
                 // 翻译
@@ -172,5 +185,8 @@ struct SentenceDetailView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showingShadowing) {
+            SentenceShadowingSheet(sentence: sentence.sentence)
+        }
     }
 }

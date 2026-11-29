@@ -1,0 +1,2 @@
+/* 跟读练习的麦克风权限 */
+"NSMicrophoneUsageDescription" = "用于跟读练习，录制你的发音以便回放对比。";

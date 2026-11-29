@@ -43,6 +43,8 @@ struct ReaderView: View {
     /// P1-03: AI 分析面板
     @State private var aiAnalysisKind: AIAnalysisKind? = nil
     @State private var showingAISettings = false
+    /// P2-04: 跟读练习句子
+    @State private var shadowingSentence: String? = nil
 
     /// P1-03: 是否配置了 AI Key
     private var aiConfigured: Bool { AISettingsStore.shared.isConfigured }
@@ -240,6 +242,13 @@ struct ReaderView: View {
             // P1-03: AI 设置引导
             .sheet(isPresented: $showingAISettings) {
                 AISettingsView()
+            }
+            // P2-04: 跟读练习
+            .sheet(isPresented: Binding(
+                get: { shadowingSentence != nil },
+                set: { if !$0 { shadowingSentence = nil } }
+            )) {
+                SentenceShadowingSheet(sentence: shadowingSentence ?? "")
             }
         }
     }
@@ -464,6 +473,9 @@ struct ReaderView: View {
                 } else {
                     showingAISettings = true
                 }
+            },
+            onShadowSentence: { text in
+                shadowingSentence = text
             },
             onSpeakingSentenceFraction: { fraction in
                 handleSpeakingScroll(fraction: fraction)

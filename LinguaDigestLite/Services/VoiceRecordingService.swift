@@ -1,0 +1,258 @@
+//
+//  VoiceRecordingService.swift
+//  LinguaDigestLite
+//
+//  P2-04: 口语跟读录音与波形回放。
+//  纯 Apple 原生 AVFoundation，临时 .m4a 落本地 tmp，关闭页面即清理。
+//
+
+import AVFoundation
+import Combine
+
+/// 跟读练习服务：TTS 示范 → 录音 → 波形 → 听原声/听自己。
+@MainActor
+final class VoiceRecordingService: ObservableObject {
+    static let shared = VoiceRecordingService()
+
+    @Published private(set) var isRecording = false
+    @Published private(set) var isPlayingRecording = false
+    @Published private(set) var isPlayingDemo = false
+    @Published private(set) var waveform: [Float] = [Float](repeating: 0, count: 28)
+    @Published private(set) var recordingURL: URL?
+    @Published private(set) var permissionGranted = false
+    @Published var errorMessage: String?
+
+    private var recorder: AVAudioRecorder?
+    private var player: AVAudioPlayer?
+    private var meteringTimer: Timer?
+    private var demoText: String?
+    private let speech = SpeechService.shared
+
+    private init() {
+        permissionGranted = AVAudioSession.sharedInstance().recordPermission == .granted
+    }
+
+    // MARK: - Permission
+
+    /// 请求麦克风权限，结果回主线程。
+    func ensurePermission() async -> Bool {
+        let session = AVAudioSession.sharedInstance()
+        switch session.recordPermission {
+        case .granted:
+            permissionGranted = true
+            return true
+        case .denied:
+            permissionGranted = false
+            errorMessage = L("shadow.permissionDenied")
+            return false
+        case .undetermined:
+            let granted = await withCheckedContinuation { continuation in
+                session.requestRecordPermission { allowed in
+                    continuation.resume(returning: allowed)
+                }
+            }
+            permissionGranted = granted
+            if !granted {
+                errorMessage = L("shadow.permissionDenied")
+            }
+            return granted
+        }
+    }
+
+    // MARK: - Demo TTS
+
+    /// 播放标准 TTS 示范发音（复用现有朗读能力）。
+    func playDemo(_ text: String) {
+        guard !text.isEmpty else { return }
+        demoText = text
+        isPlayingDemo = true
+        speech.speakParagraph(text)
+        // AVSpeech 无直接完成闭包，用估计时长兜底复位状态
+        let estimate = Double(max(text.count, 1)) * 0.09 + 1.0
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(estimate * 1_000_000_000))
+            self?.isPlayingDemo = false
+        }
+    }
+
+    /// 停止示范朗读。
+    func stopDemo() {
+        speech.stop()
+        isPlayingDemo = false
+    }
+
+    // MARK: - Recording
+
+    /// 开始录音，返回是否成功。
+    func startRecording() async -> Bool {
+        guard await ensurePermission() else { return false }
+        stopPlayback()
+
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try session.setActive(true)
+        } catch {
+            errorMessage = String(format: L("shadow.audioSessionFailed"), error.localizedDescription)
+            return false
+        }
+
+        let fileName = "shadow-\(UUID().uuidString).m4a"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 44100.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+        ]
+        do {
+            let rec = try AVAudioRecorder(url: fileURL, settings: settings)
+            rec.meteringEnabled = true
+            rec.delegate = recorderDelegate
+            let ok = rec.record()
+            if !ok {
+                errorMessage = L("shadow.recordStartFailed")
+                return false
+            }
+            recorder = rec
+            recordingURL = fileURL
+            isRecording = true
+            waveform = [Float](repeating: 0, count: 28)
+            errorMessage = nil
+            startMetering()
+            return true
+        } catch {
+            errorMessage = String(format: L("shadow.recordStartFailedDetail"), error.localizedDescription)
+            return false
+        }
+    }
+
+    /// 停止录音。
+    func stopRecording() {
+        stopMetering()
+        recorder?.stop()
+        recorder = nil
+        isRecording = false
+        deactivateSessionIfIdle()
+    }
+
+    // MARK: - Playback
+
+    /// 听自己：播放刚录制的音频。
+    func playOwnRecording() {
+        guard let url = recordingURL, FileManager.default.fileExists(atPath: url.path) else {
+            errorMessage = L("shadow.noRecording")
+            return
+        }
+        stopDemo()
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.delegate = playerDelegate
+            player.play()
+            self.player = player
+            isPlayingRecording = true
+            errorMessage = nil
+        } catch {
+            errorMessage = String(format: L("shadow.playFailed"), error.localizedDescription)
+        }
+    }
+
+    /// 听原声：重新播放 TTS 示范。
+    func playOriginal() {
+        stopPlayback()
+        if let text = demoText {
+            playDemo(text)
+        }
+    }
+
+    func stopPlayback() {
+        player?.stop()
+        player = nil
+        isPlayingRecording = false
+        deactivateSessionIfIdle()
+    }
+
+    // MARK: - Cleanup
+
+    /// 清理临时录音文件（关闭页面时调用）。
+    func cleanup() {
+        stopRecording()
+        stopPlayback()
+        stopDemo()
+        if let url = recordingURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        recordingURL = nil
+        demoText = nil
+        waveform = [Float](repeating: 0, count: 28)
+    }
+
+    // MARK: - Metering
+
+    private func startMetering() {
+        stopMetering()
+        let timer = Timer(timeInterval: 0.09, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.recorder?.updateMeters()
+                let power = self.recorder?.averagePower(forChannel: 0) ?? -160
+                // -160dB..0dB → 0..1
+                let level = max(0, min(1, (power + 160) / 160))
+                self.waveform.append(level)
+                if self.waveform.count > 28 {
+                    self.waveform.removeFirst(self.waveform.count - 28)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        meteringTimer = timer
+    }
+
+    private func stopMetering() {
+        meteringTimer?.invalidate()
+        meteringTimer = nil
+    }
+
+    private func deactivateSessionIfIdle() {
+        guard !isRecording, !isPlayingRecording else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // MARK: - Delegates
+
+    private lazy var recorderDelegate: RecorderDelegate = RecorderDelegate { [weak self] in
+        Task { @MainActor in
+            self?.isRecording = false
+            self?.deactivateSessionIfIdle()
+        }
+    }
+
+    private lazy var playerDelegate: PlayerDelegate = PlayerDelegate { [weak self] in
+        Task { @MainActor in
+            self?.isPlayingRecording = false
+            self?.deactivateSessionIfIdle()
+        }
+    }
+}
+
+/// AVAudioRecorder 完成回调代理。
+private final class RecorderDelegate: NSObject, AVAudioRecorderDelegate {
+    private let onFinish: () -> Void
+    init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+
+    func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        onFinish()
+    }
+}
+
+/// AVAudioPlayer 完成回调代理。
+private final class PlayerDelegate: NSObject, AVAudioPlayerDelegate {
+    private let onFinish: () -> Void
+    init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        onFinish()
+    }
+}
