@@ -27,6 +27,10 @@ struct VocabularyListView: View {
     @State private var selectedContentType: VocabularyContentType = .words
     /// P1-05: 左滑“移动”目标生词
     @State private var vocabularyToMove: Vocabulary?
+    /// P1-01: 学习数据导出面板
+    @State private var showingExportSheet: Bool = false
+    /// P1-01: 收藏句复习会话
+    @State private var showingSentenceReview: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -100,16 +104,53 @@ struct VocabularyListView: View {
 
                         if selectedContentType == .words {
                             Button {
-                                viewModel.startReview()
+                                viewModel.presentReviewModePicker()
                             } label: {
                                 Image(systemName: "brain.head.profile")
                             }
+                        } else {
+                            Button {
+                                showingSentenceReview = true
+                            } label: {
+                                Image(systemName: "brain.head.profile")
+                            }
+                            .disabled(sentenceViewModel.sentences.isEmpty)
+                        }
+
+                        Button {
+                            showingExportSheet = true
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
                         }
                     }
                 }
             }
             .sheet(isPresented: $viewModel.showingReviewMode) {
                 ReviewView(viewModel: viewModel)
+            }
+            // P1-01: 复习模式选择器
+            .sheet(isPresented: $viewModel.showingReviewModePicker, onDismiss: {
+                viewModel.startReview(mode: viewModel.reviewMode)
+            }) {
+                ReviewModePickerView(currentMode: viewModel.reviewMode) { mode in
+                    viewModel.startReview(mode: mode)
+                }
+            }
+            // P1-01: 学习数据导出
+            .sheet(isPresented: $showingExportSheet) {
+                ExportLearningDataSheet(
+                    vocabulary: viewModel.vocabulary,
+                    sentences: sentenceViewModel.sentences,
+                    currentCategoryName: viewModel.selectedCategory?.name
+                )
+            }
+            // P1-01: 收藏句复习
+            .sheet(isPresented: $showingSentenceReview) {
+                SentenceReviewView(
+                    sentences: sentenceViewModel.sentences,
+                    onSpeak: { viewModel.speakWord($0) },
+                    onExit: { showingSentenceReview = false }
+                )
             }
             .sheet(isPresented: $showingAddCategory, onDismiss: {
                 viewModel.loadCategories()

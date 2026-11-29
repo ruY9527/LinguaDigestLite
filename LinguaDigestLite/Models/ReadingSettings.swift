@@ -203,6 +203,8 @@ class UserSettings: ObservableObject {
     private let defaults = UserDefaults.standard
     private let readingSettingsKey = "readingSettings"
     private let reminderSettingsKey = "reminderSettings"
+    /// P1-01: 上次使用的复习模式（仅存 rawValue，模式选择器进入时读取）
+    private let lastReviewModeKey = "lastReviewMode"
 
     @Published var readingSettings: ReadingSettings {
         didSet {
@@ -213,6 +215,19 @@ class UserSettings: ObservableObject {
     @Published var reminderSettings: ReminderSettings {
         didSet {
             saveReminderSettings()
+        }
+    }
+
+    /// P1-01: 记住上次选择的复习模式，默认经典闪卡
+    @Published var lastReviewMode: ReviewMode = {
+        if let raw = UserDefaults.standard.string(forKey: "lastReviewMode"),
+           let mode = ReviewMode(rawValue: raw) {
+            return mode
+        }
+        return .flashcard
+    }() {
+        didSet {
+            defaults.set(lastReviewMode.rawValue, forKey: lastReviewModeKey)
         }
     }
 

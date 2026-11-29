@@ -13,6 +13,12 @@ struct ReviewView: View {
     @ObservedObject private var userSettings = UserSettings.shared
 
     @State private var showingAnswer: Bool = false
+    /// P1-01: 复习中切换模式的本地面板状态（与进入前选择器分开，避免同一 binding 冲突）
+    @State private var showingModeSwitch: Bool = false
+    /// P1-01: 多元复习模式的临时输入状态
+    @State private var spellingInput: String = ""
+    @State private var spellingWasCorrect: Bool?
+    @State private var listeningSelection: String?
 
     private var showPhonetic: Bool { userSettings.readingSettings.showPhonetic }
 
@@ -22,9 +28,12 @@ struct ReviewView: View {
                 // 进度指示（固定）
                 progressHeader
 
+                // P1-01: 模式切换按钮
+                modeSwitchButton
+
                 // P0-06: 卡片内容可滚动，避免长释义把评分按钮顶出屏幕
                 ScrollView(.vertical, showsIndicators: true) {
-                    wordCard
+                    modeAwareCard
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,7 +53,64 @@ struct ReviewView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingModeSwitch, onDismiss: {
+                resetModeTransientState()
+            }) {
+                ReviewModePickerView(currentMode: viewModel.reviewMode) { mode in
+                    viewModel.startReview(mode: mode)
+                    resetModeTransientState()
+                    showingModeSwitch = false
+                }
+            }
+            .onChange(of: viewModel.currentReviewWord?.id) { _ in
+                resetModeTransientState()
+            }
         }
+    }
+
+    /// P1-01: 模式切换入口
+    private var modeSwitchButton: some View {
+        Button {
+            showingModeSwitch = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: viewModel.reviewMode.icon)
+                Text(viewModel.reviewMode.displayName)
+                Image(systemName: "chevron.down")
+                    .font(.caption2)
+            }
+            .font(.caption)
+            .foregroundColor(.blue)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.blue.opacity(0.1))
+            .cornerRadius(16)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// P1-01: 根据模式分发卡片
+    @ViewBuilder
+    private var modeAwareCard: some View {
+        switch viewModel.reviewMode {
+        case .flashcard:
+            wordCard
+        case .cloze:
+            clozeCard
+        case .listening:
+            listeningCard
+        case .spelling:
+            spellingCard
+        case .sentence:
+            wordCard // 句子复习由 SentenceReviewView 独立承载，此处保留兜底
+        }
+    }
+
+    private func resetModeTransientState() {
+        showingAnswer = false
+        spellingInput = ""
+        spellingWasCorrect = nil
+        listeningSelection = nil
     }
 
     /// 进度头部
@@ -205,6 +271,79 @@ struct ReviewView: View {
         .padding()
         .background(Color(UIColor.secondarySystemBackground))
         .cornerRadius(16)
+    }
+
+    // MARK: - P1-01 多元复习模式卡片
+
+    private var clozeCard: some View {
+        Group {
+            if let word = viewModel.currentReviewWord {
+                if let cloze = viewModel.clozeText(for: word) {
+                    ClozeReviewCard(
+                        word: word,
+                        clozeText: cloze,
+                        showingAnswer: showingAnswer,
+                        onReveal: { showingAnswer = true },
+                        onSpeak: { viewModel.speakWord(word.word) }
+                    )
+                } else {
+                    // 无上下文自动回退闪卡
+                    wordCard
+                }
+            } else {
+                completedCard
+            }
+        }
+    }
+
+    private var listeningCard: some View {
+        Group {
+            if let word = viewModel.currentReviewWord {
+                if let choices = viewModel.listeningChoices(for: word) {
+                    ListeningReviewCard(
+                        word: word,
+                        choices: choices,
+                        selectedChoice: listeningSelection,
+                        onSpeak: { viewModel.speakWord(word.word) },
+                        onSelect: { selection in
+                            listeningSelection = selection
+                            showingAnswer = true
+                        }
+                    )
+                } else {
+                    // 干扰项不足自动回退闪卡
+                    wordCard
+                }
+            } else {
+                completedCard
+            }
+        }
+    }
+
+    private var spellingCard: some View {
+        Group {
+            if let word = viewModel.currentReviewWord {
+                SpellingReviewCard(
+                    word: word,
+                    hint: viewModel.spellingHint(for: word),
+                    input: $spellingInput,
+                    onCheck: {
+                        spellingWasCorrect = viewModel.isSpellingCorrect(spellingInput, for: word)
+                        showingAnswer = true
+                    },
+                    isCorrect: spellingWasCorrect
+                )
+            } else {
+                completedCard
+            }
+        }
+    }
+
+    private var completedCard: some View {
+        Text(L("review.completed"))
+            .font(.title)
+            .foregroundColor(.green)
+            .frame(maxWidth: .infinity)
     }
 
     /// 评分按钮

@@ -75,6 +75,12 @@
 		P0ANABF /* TextHighlightAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0ANAFR; };
 		P0QSBF /* ReaderQuickSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0QSFR; };
 		P0NPBF /* NowPlayingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P0NPFR; };
+		P1RMBF /* ReviewMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RMRF; };
+		P1LEBF /* LearningExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1LERF; };
+		P1EXBF /* ExportLearningDataSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1EXRF; };
+		P1RPBF /* ReviewModePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RPRF; };
+		P1RCBF /* ReviewModeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RCRF; };
+		P1RSBF /* SentenceReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RSRF; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -150,6 +156,12 @@
 		A2000052 /* DictionaryExportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryExportSheet.swift; sourceTree = "<group>"; };
 		A2000053 /* DictionaryFormatGuideSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryFormatGuideSheet.swift; sourceTree = "<group>"; };
 		A2000054 /* DictionaryImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryImportSheet.swift; sourceTree = "<group>"; };
+		P1RMRF /* ReviewMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMode.swift; sourceTree = "<group>"; };
+		P1LERF /* LearningExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningExportService.swift; sourceTree = "<group>"; };
+		P1EXRF /* ExportLearningDataSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportLearningDataSheet.swift; sourceTree = "<group>"; };
+		P1RPRF /* ReviewModePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewModePickerView.swift; sourceTree = "<group>"; };
+		P1RCRF /* ReviewModeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewModeCards.swift; sourceTree = "<group>"; };
+		P1RSRF /* SentenceReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceReviewView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -218,6 +230,7 @@
 				BB2C3D4E5F6A7B8C9D0E1F2A /* DictionaryEntry.swift */,
 				A2000022 /* RefreshLogEntry.swift */,
 				A2000025 /* SavedSentence.swift */,
+				P1RMRF /* ReviewMode.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -247,6 +260,8 @@
 				A2000048 /* VocabularyRowView.swift */,
 				A2000049 /* VoicePickerView.swift */,
 				P0QSFR /* ReaderQuickSettingsSheet.swift */,
+				P1EXRF /* ExportLearningDataSheet.swift */,
+				A5000012 /* Review */,
 				A5000010 /* Components */,
 				A5000011 /* DictionaryImport */,
 			);
@@ -272,6 +287,17 @@
 			);
 			name = DictionaryImport;
 			path = DictionaryImport;
+			sourceTree = "<group>";
+		};
+		A5000012 /* Review */ = {
+			isa = PBXGroup;
+			children = (
+				P1RPRF /* ReviewModePickerView.swift */,
+				P1RCRF /* ReviewModeCards.swift */,
+				P1RSRF /* SentenceReviewView.swift */,
+			);
+			name = Review;
+			path = Review;
 			sourceTree = "<group>";
 		};
 		A5000006 /* ViewModels */ = {
@@ -311,6 +337,7 @@
 				P0DIFFR /* WordDifficultyService.swift */,
 				P0ANAFR /* TextHighlightAnalyzer.swift */,
 				P0NPFR /* NowPlayingService.swift */,
+				P1LERF /* LearningExportService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -469,6 +496,12 @@
 				A1000052 /* DictionaryFormatGuideSheet.swift in Sources */,
 				A1000053 /* DictionaryImportSheet.swift in Sources */,
 				P0QSBF /* ReaderQuickSettingsSheet.swift in Sources */,
+				P1RMBF /* ReviewMode.swift in Sources */,
+				P1LEBF /* LearningExportService.swift in Sources */,
+				P1EXBF /* ExportLearningDataSheet.swift in Sources */,
+				P1RPBF /* ReviewModePickerView.swift in Sources */,
+				P1RCBF /* ReviewModeCards.swift in Sources */,
+				P1RSBF /* SentenceReviewView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

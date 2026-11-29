@@ -10,10 +10,10 @@ import Combine
 
 /// 生词筛选状态类型
 enum VocabularyFilterType: String, CaseIterable {
-    case all = "总数"
-    case mastered = "已掌握"
-    case learning = "学习中"
-    case reviewToday = "待复习"
+    case all = "all"
+    case mastered = "mastered"
+    case learning = "learning"
+    case reviewToday = "reviewToday"
 
     var displayName: String {
         switch self {
@@ -61,7 +61,11 @@ class VocabularyViewModel: ObservableObject {
     /// vocabulary 刷新影响，杜绝"每评一个词就跳过下一个词"。
     @Published private(set) var reviewSessionWords: [Vocabulary] = []
     @Published private(set) var reviewSessionIndex: Int = 0
-    
+
+    /// P1-01: 当前复习模式与模式选择器
+    @Published var reviewMode: ReviewMode = .flashcard
+    @Published var showingReviewModePicker: Bool = false
+
     /// 筛选状态
     @Published var filterType: VocabularyFilterType = .all
     @Published var showingFilteredList: Bool = false
@@ -265,7 +269,13 @@ class VocabularyViewModel: ObservableObject {
     }
 
     /// 开始今日复习：从 todayReviewWords 拷贝独立快照。
-    func startReview() {
+    /// P1-01: 支持指定复习模式并记忆用户选择。
+    func startReview(mode: ReviewMode? = nil) {
+        if let mode {
+            reviewMode = mode
+            UserSettings.shared.lastReviewMode = mode
+        }
+
         guard !todayReviewWords.isEmpty else {
             showingReviewMode = false
             return
@@ -276,6 +286,91 @@ class VocabularyViewModel: ObservableObject {
         reviewCompletedCount = 0
         showingReviewMode = true
         currentReviewWord = reviewSessionWords.first
+    }
+
+    /// P1-01: 打开模式选择器（记住上次选择）
+    func presentReviewModePicker() {
+        reviewMode = UserSettings.shared.lastReviewMode
+        showingReviewModePicker = true
+    }
+
+    // MARK: - P1-01 多元复习模式辅助
+
+    /// 语境完形填空：把 contextSnippet 中的目标词（含简单形态变化）替换为下划线。
+    /// 无上下文时返回 nil，调用方应回退闪卡。
+    func clozeText(for word: Vocabulary) -> String? {
+        guard let context = word.contextSnippet, !context.isEmpty else { return nil }
+        let target = word.word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return nil }
+
+        // 收集目标词及其简单形态变化（复数 -s/-es、过去式 -ed、进行式 -ing）
+        var forms = Set<String>([target.lowercased()])
+        if target.count > 3 {
+            forms.insert(target + "s")
+            forms.insert(target + "es")
+            forms.insert(target + "ed")
+            forms.insert(target + "d")
+            if target.hasSuffix("e") {
+                forms.insert(String(target.dropLast()) + "ing")
+            } else {
+                forms.insert(target + "ing")
+            }
+        }
+
+        var result = context
+        // 按长度降序替换，避免短词先替换破坏长词
+        for form in forms.sorted(by: { $0.count > $1.count }) {
+            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: form) + "\\b"
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let range = NSRange(result.startIndex..., in: result)
+            let matches = regex.matches(in: result, options: [], range: range)
+            if !matches.isEmpty {
+                result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "_____")
+            }
+        }
+
+        return result.contains("_____") ? result : nil
+    }
+
+    /// 听音辨义：4 选 1 释义，干扰项从本地生词本随机抽取。
+    /// 不足 4 个不同释义时返回 nil，调用方回退闪卡。
+    func listeningChoices(for word: Vocabulary) -> [String]? {
+        let correct = firstDefinition(of: word)
+        guard !correct.isEmpty else { return nil }
+
+        var candidates = vocabulary
+            .filter { $0.id != word.id }
+            .compactMap { firstDefinition(of: $0) }
+            .filter { $0 != correct }
+        candidates = Array(Set(candidates)).shuffled()
+
+        guard candidates.count >= 3 else { return nil }
+        var choices = Array(candidates.prefix(3)) + [correct]
+        choices.shuffle()
+        return choices
+    }
+
+    /// 拼写自测的首字母提示：保留首字母与词长，其余以下划线显示。
+    func spellingHint(for word: Vocabulary) -> String {
+        let chars = Array(word.word)
+        guard let first = chars.first else { return "" }
+        if chars.count == 1 { return String(first) }
+        return String(first) + String(repeating: "_", count: chars.count - 1)
+    }
+
+    /// 校验用户拼写（忽略大小写与首尾空格）
+    func isSpellingCorrect(_ input: String, for word: Vocabulary) -> Bool {
+        input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == word.word.lowercased()
+    }
+
+    private func firstDefinition(of word: Vocabulary) -> String {
+        if let def = word.definition, !def.isEmpty {
+            return DictionaryService.shared.splitDefinitions(def).first ?? def
+        }
+        if let grouped = word.groupedDefinitions, let first = grouped.first, let def = first.definitions.first {
+            return def
+        }
+        return DictionaryService.shared.getDefinition(for: word.word) ?? ""
     }
 
     /// P0-06: 会话队列游标前移；完成后 reload，但会话本身不受后台刷新影响。
