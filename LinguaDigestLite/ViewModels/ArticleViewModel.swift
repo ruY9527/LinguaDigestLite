@@ -149,6 +149,40 @@ class ArticleViewModel: ObservableObject {
         }
     }
 
+    /// P1-04: 导入任意英文网页文章（feedId = nil，归入"手动导入"）。
+    /// 抓取成功即入库并返回文章，供 UI 直接打开阅读器。
+    @discardableResult
+    func importArticleFromURL(_ urlString: String) async -> Article? {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            await MainActor.run { errorMessage = L("error.webImport.invalidURL") }
+            return nil
+        }
+        await MainActor.run { isLoading = true; errorMessage = nil }
+        do {
+            let imported = try await feedService.importArticle(from: trimmed)
+            let article = Article(
+                feedId: nil,
+                title: imported.title,
+                link: trimmed,
+                summary: imported.summary.isEmpty ? nil : imported.summary,
+                content: imported.content
+            )
+            databaseManager.addArticle(article)
+            await MainActor.run {
+                isLoading = false
+                loadArticles()
+            }
+            return article
+        } catch {
+            await MainActor.run {
+                isLoading = false
+                errorMessage = String(format: L("error.webImport.failed"), error.localizedDescription)
+            }
+            return nil
+        }
+    }
+
     /// 搜索文章
     func searchArticles(query: String) {
         guard !query.isEmpty else {

@@ -112,5 +112,24 @@ struct MainTabView: View {
             articleViewModel.selectFeed(feedId: feedId)
             selectedTab = 0
         }
+        // P1-04: URL Scheme / Share Extension 接收 linguadigest://import?url=...
+        .onOpenURL { url in
+            handleIncomingURL(url)
+        }
+    }
+
+    /// P1-04: 解析 URL Scheme 导入链接，抓取网页文章并立即打开阅读器。
+    /// 供 Share Extension / 浏览器「在 LinguaDigest 中打开」调用。
+    private func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "linguadigest",
+              url.host?.lowercased() == "import",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let target = components.queryItems?.first(where: { $0.name == "url" })?.value,
+              !target.isEmpty else { return }
+        Task { @MainActor in
+            guard let article = await articleViewModel.importArticleFromURL(target) else { return }
+            navigationTarget = ArticleNavigationTarget(articleId: article.id)
+            selectedTab = 0
+        }
     }
 }

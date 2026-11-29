@@ -89,6 +89,9 @@
 		P1ASBF /* AIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1ASFR; };
 		P1ANBF /* AIAnalysisSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1ANFR; };
 		P1AIBF /* AISettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1AIFR2; };
+		P1OPBF /* OPMLService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1OPFR; };
+		P1EFBF /* EditFeedSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1EFFR; };
+		P1IUBF /* ImportArticleURLSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1IUFR; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -178,6 +181,9 @@
 		P1ASFR /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
 		P1ANFR /* AIAnalysisSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAnalysisSheet.swift; sourceTree = "<group>"; };
 		P1AIFR2 /* AISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettingsView.swift; sourceTree = "<group>"; };
+		P1OPFR /* OPMLService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPMLService.swift; sourceTree = "<group>"; };
+		P1EFFR /* EditFeedSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditFeedSheetView.swift; sourceTree = "<group>"; };
+		P1IUFR /* ImportArticleURLSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportArticleURLSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -282,6 +288,8 @@
 				P1SVFR /* StudyStatsView.swift */,
 				P1ANFR /* AIAnalysisSheet.swift */,
 				P1AIFR2 /* AISettingsView.swift */,
+				P1EFFR /* EditFeedSheetView.swift */,
+				P1IUFR /* ImportArticleURLSheet.swift */,
 				A5000012 /* Review */,
 				A5000010 /* Components */,
 				A5000011 /* DictionaryImport */,
@@ -362,6 +370,7 @@
 				P1SSFR /* StudyStatsStorage.swift */,
 				P1KCFR /* KeychainHelper.swift */,
 				P1ASFR /* AIService.swift */,
+				P1OPFR /* OPMLService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -534,6 +543,9 @@
 				P1ASBF /* AIService.swift in Sources */,
 				P1ANBF /* AIAnalysisSheet.swift in Sources */,
 				P1AIBF /* AISettingsView.swift in Sources */,
+				P1OPBF /* OPMLService.swift in Sources */,
+				P1EFBF /* EditFeedSheetView.swift in Sources */,
+				P1IUBF /* ImportArticleURLSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

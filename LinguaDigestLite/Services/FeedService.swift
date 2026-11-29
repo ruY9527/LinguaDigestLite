@@ -140,6 +140,36 @@ class FeedService {
         return (extracted.content, html)
     }
 
+    /// P1-04: 从任意英文网页抓取文章标题 + 正文摘要（供"导入网页文章"使用）
+    /// - Returns: (title, content, summary)
+    func importArticle(from urlString: String) async throws -> (title: String, content: String, summary: String) {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let articleURL = URL(string: trimmed),
+              articleURL.scheme?.lowercased().hasPrefix("http") == true,
+              articleURL.host != nil else {
+            throw FeedError.invalidURL
+        }
+        let fetchResult = try await fetchData(
+            from: articleURL,
+            acceptHeader: "text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8"
+        )
+        guard let html = Self.decodeHTMLData(fetchResult.data, charsetHeader: fetchResult.responseCharset) else {
+            throw FeedError.invalidEncoding
+        }
+        let rawTitle = extractMetaContent(from: html, keys: [
+            "property=\"og:title\"", "name=\"twitter:title\""
+        ])
+        let title = FeedService.cleanHTMLContent(rawTitle)
+        let extracted = extractArticleContent(from: html, url: trimmed)
+        let content = extracted.content
+        guard !content.isEmpty else { throw FeedError.parseError(L("error.webImport.empty")) }
+        let summary = extractMetaContent(from: html, keys: [
+            "property=\"og:description\"", "name=\"description\""
+        ])
+        let resolvedTitle = title.isEmpty ? (articleURL.host ?? trimmed) : title
+        return (resolvedTitle, content, summary)
+    }
+
     /// 从HTML提取文章正文
     private func extractArticleContent(from html: String, url: String) -> (content: String, htmlContent: String?) {
         let specialized = HTMLContentExtractor.extractMainContent(from: html, url: url)

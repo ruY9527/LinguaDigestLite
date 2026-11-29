@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// RSS源列表视图
 struct FeedListView: View {
@@ -18,6 +19,12 @@ struct FeedListView: View {
     @State private var showingErrorMessage: Bool = false
     @State private var showingRebuildConfirmation: Bool = false
     @State private var showingRefreshLog: Bool = false
+
+    // P1-04: OPML 导入导出 + 单源编辑
+    @State private var showingOPMLImporter: Bool = false
+    @State private var editingFeed: Feed?
+    @State private var opmlResultMessage: String?
+    @State private var showingOPMLResult: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -32,6 +39,22 @@ struct FeedListView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     HStack(spacing: 12) {
+                        // P1-04: OPML 导入导出 + 网页文章导入
+                        Menu {
+                            Button {
+                                showingOPMLImporter = true
+                            } label: {
+                                Label(L("opml.import"), systemImage: "square.and.arrow.down")
+                            }
+                            Button {
+                                exportOPML()
+                            } label: {
+                                Label(L("opml.export"), systemImage: "square.and.arrow.up")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+
                         Button {
                             showingRebuildConfirmation = true
                         } label: {
@@ -82,6 +105,67 @@ struct FeedListView: View {
             .onChange(of: viewModel.errorMessage) { newValue in
                 showingErrorMessage = newValue != nil
             }
+            // P1-04: OPML 文件导入
+            .fileImporter(
+                isPresented: $showingOPMLImporter,
+                allowedContentTypes: [.xml, .data],
+                allowsMultipleSelection: false
+            ) { result in
+                handleOPMLImport(result: result)
+            }
+            // P1-04: 单源编辑
+            .sheet(item: $editingFeed) { feed in
+                EditFeedSheetView(feed: feed, viewModel: viewModel)
+            }
+            .alert(L("opml.result"), isPresented: $showingOPMLResult) {
+                Button(L("common.ok"), role: .cancel) { }
+            } message: {
+                Text(opmlResultMessage ?? "")
+            }
+        }
+    }
+
+    // MARK: - P1-04: OPML 导入导出
+
+    private func handleOPMLImport(result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            opmlResultMessage = String(format: L("opml.importFailed"), error.localizedDescription)
+            showingOPMLResult = true
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                let importResult = viewModel.importOPML(data: data)
+                if let err = importResult.errorMessage {
+                    opmlResultMessage = String(format: L("opml.importFailed"), err)
+                } else {
+                    opmlResultMessage = String(
+                        format: L("opml.imported"),
+                        importResult.imported,
+                        importResult.skipped
+                    )
+                }
+                showingOPMLResult = true
+            } catch {
+                opmlResultMessage = String(format: L("opml.importFailed"), error.localizedDescription)
+                showingOPMLResult = true
+            }
+        }
+    }
+
+    private func exportOPML() {
+        let content = viewModel.exportOPML()
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LinguaDigestLite-Subscriptions.opml")
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            UIApplication.shared.presentShareSheet([url])
+        } catch {
+            opmlResultMessage = String(format: L("opml.exportFailed"), error.localizedDescription)
+            showingOPMLResult = true
         }
     }
 
@@ -127,6 +211,18 @@ struct FeedListView: View {
                         selectedFeedFilterId = feed.id
                         selectedTab = 0
                     }
+                    .contextMenu {
+                        Button {
+                            editingFeed = feed
+                        } label: {
+                            Label(L("action.editFeed"), systemImage: "pencil")
+                        }
+                        Button {
+                            Task { await viewModel.refreshFeed(feed) }
+                        } label: {
+                            Label(L("action.refresh"), systemImage: "arrow.clockwise")
+                        }
+                    }
                     .swipeActions(edge: .leading) {
                         Button {
                             Task { await viewModel.refreshFeed(feed) }
@@ -165,6 +261,18 @@ struct FeedListView: View {
                         .onTapGesture {
                             selectedFeedFilterId = feed.id
                             selectedTab = 0
+                        }
+                        .contextMenu {
+                            Button {
+                                editingFeed = feed
+                            } label: {
+                                Label(L("action.editFeed"), systemImage: "pencil")
+                            }
+                            Button {
+                                Task { await viewModel.refreshFeed(feed) }
+                            } label: {
+                                Label(L("action.refresh"), systemImage: "arrow.clockwise")
+                            }
                         }
                         .swipeActions(edge: .leading) {
                             Button {

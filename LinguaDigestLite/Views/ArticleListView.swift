@@ -26,6 +26,8 @@ struct ArticleListView: View {
     @State private var readerTarget: ArticleNavigationTarget? = nil
     /// P0-04: 显示"已全部标为已读"反馈
     @State private var showingMarkAllDone: Bool = false
+    /// P1-04: 导入任意英文网页文章
+    @State private var showingImportURL: Bool = false
 
     /// P2-02: Feed 字典，O(1) 查找文章所属源；清理未使用的 sourceInfoPosition
     private var feedsById: [UUID: Feed] {
@@ -67,6 +69,14 @@ struct ArticleListView: View {
             }) {
                 if let article = selectedArticle {
                     ReaderView(article: article, navigationTarget: readerTarget)
+                }
+            }
+            // P1-04: 导入网页文章，成功后立即打开阅读器
+            .sheet(isPresented: $showingImportURL) {
+                ImportArticleURLSheet(articleViewModel: viewModel) { article in
+                    selectedArticle = article
+                    readerTarget = nil
+                    showingReader = true
                 }
             }
             .alert(L("alert.articleMissing"), isPresented: $showingArticleMissingAlert) {
@@ -171,6 +181,15 @@ struct ArticleListView: View {
                 Image(systemName: "arrow.clockwise")
                     .foregroundColor(.blue)
             }
+
+            // P1-04: 导入任意英文网页文章
+            Button {
+                showingImportURL = true
+            } label: {
+                Image(systemName: "arrow.down.doc")
+                    .foregroundColor(.blue)
+            }
+            .accessibilityLabel(L("webImport.title"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

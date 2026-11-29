@@ -438,4 +438,74 @@ class FeedViewModel: ObservableObject {
         lastRefreshSummary = nil
         loadRefreshLogs()
     }
+
+    // MARK: - P1-04: OPML 导入导出
+
+    /// OPML 导入结果
+    struct OPMLImportResult {
+        var imported: Int = 0
+        var skipped: Int = 0
+        var errorMessage: String?
+    }
+
+    /// 从 OPML 数据批量导入订阅源（按 feedUrl 去重，不重复抓网络，导入后可统一刷新）。
+    /// 调用方负责切回主线程后再读取 @Published。
+    func importOPML(data: Data) -> OPMLImportResult {
+        let result = OPMLService.parse(data: data)
+        if let err = result.errorMessage {
+            return OPMLImportResult(errorMessage: err)
+        }
+        guard !result.outlines.isEmpty else {
+            return OPMLImportResult(errorMessage: L("opml.empty"))
+        }
+
+        let existingURLs = Set(databaseManager.fetchAllFeeds().map {
+            $0.feedUrl.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        })
+        var imported = 0
+        var skipped = 0
+        for outline in result.outlines {
+            let normalized = outline.xmlUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard normalized.lowercased().hasPrefix("http://") ||
+                  normalized.lowercased().hasPrefix("https://"),
+                  let parsed = URL(string: normalized), parsed.host != nil else {
+                skipped += 1
+                continue
+            }
+            if existingURLs.contains(normalized.lowercased()) {
+                skipped += 1
+                continue
+            }
+            let feed = Feed(
+                title: outline.title.isEmpty ? (parsed.host ?? normalized) : outline.title,
+                link: normalized,
+                feedUrl: normalized,
+                isBuiltIn: false
+            )
+            _ = databaseManager.addFeed(feed)
+            imported += 1
+        }
+        loadFeeds()
+        return OPMLImportResult(imported: imported, skipped: skipped)
+    }
+
+    /// 导出当前所有订阅源为 OPML 2.0 文档
+    func exportOPML() -> String {
+        OPMLService.generateOPML(feeds: databaseManager.fetchAllFeeds())
+    }
+
+    /// 更新订阅源标题/备注/刷新间隔（P1-04 单源编辑）
+    func updateFeed(title: String, notes: String?, updateInterval: Int, for feed: Feed) {
+        var updated = feed
+        updated.title = title
+        updated.notes = notes
+        updated.updateInterval = max(15, updateInterval)
+        databaseManager.updateFeed(updated)
+        loadFeeds()
+    }
+
+    /// 最近一条刷新错误（P1-04 单源编辑的错误详情展示）
+    func lastError(for feedId: UUID) -> RefreshLogEntry? {
+        latestLogByFeedId[feedId]
+    }
 }
