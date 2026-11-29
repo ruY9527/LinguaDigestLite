@@ -79,3 +79,20 @@ extension Article {
         return Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 }
+
+/// P0-04: 文章导航目标（跨 Tab 从收藏句跳转到原文并精确定位）
+/// - articleId: 目标文章
+/// - targetParagraphIndex: 目标段落索引（可选）
+/// - targetCharOffset: 目标句在正文拼接文本中的 UTF-16 偏移（可选）
+/// - highlightText: 需要渐隐高亮的原句文本（可选）
+struct ArticleNavigationTarget: Equatable, Identifiable {
+    let id = UUID()
+    let articleId: UUID
+    var targetParagraphIndex: Int? = nil
+    var targetCharOffset: Int? = nil
+    var highlightText: String? = nil
+
+    static func == (lhs: ArticleNavigationTarget, rhs: ArticleNavigationTarget) -> Bool {
+        lhs.id == rhs.id
+    }
+}

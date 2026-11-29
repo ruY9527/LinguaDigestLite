@@ -10,6 +10,9 @@ import SwiftUI
 /// RSS源列表视图
 struct FeedListView: View {
     @ObservedObject var viewModel: FeedViewModel
+    /// P0-04: 点击源跳转到文章 Tab 并筛选
+    @Binding var selectedTab: Int
+    @Binding var selectedFeedFilterId: UUID?
 
     @State private var showingAddFeed: Bool = false
     @State private var showingErrorMessage: Bool = false
@@ -119,6 +122,11 @@ struct FeedListView: View {
                             viewModel.toggleFeedActive(feed)
                         }
                     )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        selectedFeedFilterId = feed.id
+                        selectedTab = 0
+                    }
                     .swipeActions(edge: .leading) {
                         Button {
                             Task { await viewModel.refreshFeed(feed) }
@@ -153,6 +161,11 @@ struct FeedListView: View {
                                 viewModel.toggleFeedActive(feed)
                             }
                         )
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedFeedFilterId = feed.id
+                            selectedTab = 0
+                        }
                         .swipeActions(edge: .leading) {
                             Button {
                                 Task { await viewModel.refreshFeed(feed) }

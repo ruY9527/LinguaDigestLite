@@ -48,26 +48,35 @@ struct MainTabView: View {
     @StateObject private var vocabularyViewModel = VocabularyViewModel()
     @StateObject private var sentenceViewModel = SentenceViewModel()
     @State private var selectedTab = 0
-    @State private var navigateToArticleId: UUID?
+    /// P0-04: 升级为携带定位信息的导航目标（收藏句跳转原文）
+    @State private var navigationTarget: ArticleNavigationTarget?
+    /// P0-04: RSS 源页点击源后共享的文章筛选（跨 Tab）
+    @State private var selectedFeedFilterId: UUID?
 
     var body: some View {
         TabView(selection: $selectedTab) {
             // 文章列表
-            ArticleListView(viewModel: articleViewModel, feedViewModel: feedViewModel, selectedTab: $selectedTab, navigateToArticleId: $navigateToArticleId)
+            ArticleListView(
+                viewModel: articleViewModel,
+                feedViewModel: feedViewModel,
+                selectedTab: $selectedTab,
+                navigationTarget: $navigationTarget,
+                selectedFeedFilterId: $selectedFeedFilterId
+            )
                 .tabItem {
                     Label(L("tab.articles"), systemImage: "newspaper.fill")
                 }
                 .tag(0)
 
             // RSS源管理
-            FeedListView(viewModel: feedViewModel)
+            FeedListView(viewModel: feedViewModel, selectedTab: $selectedTab, selectedFeedFilterId: $selectedFeedFilterId)
                 .tabItem {
                     Label(L("tab.feeds"), systemImage: "link.circle.fill")
                 }
                 .tag(1)
 
             // 生词本
-            VocabularyListView(viewModel: vocabularyViewModel, sentenceViewModel: sentenceViewModel, selectedTab: $selectedTab, navigateToArticleId: $navigateToArticleId)
+            VocabularyListView(viewModel: vocabularyViewModel, sentenceViewModel: sentenceViewModel, selectedTab: $selectedTab, navigationTarget: $navigationTarget)
                 .tabItem {
                     Label(L("tab.vocabulary"), systemImage: "book.fill")
                 }
@@ -92,8 +101,15 @@ struct MainTabView: View {
                 vocabularyViewModel.startReview()
             }
         }
-        .onChange(of: navigateToArticleId) { articleId in
-            guard articleId != nil else { return }
+        // P0-04: 收到原文导航目标 → 切到文章 Tab
+        .onChange(of: navigationTarget) { target in
+            guard target != nil else { return }
+            selectedTab = 0
+        }
+        // P0-04: RSS 源页设置筛选 → 切到文章 Tab 并应用筛选
+        .onChange(of: selectedFeedFilterId) { feedId in
+            guard feedId != nil else { return }
+            articleViewModel.selectFeed(feedId: feedId)
             selectedTab = 0
         }
     }

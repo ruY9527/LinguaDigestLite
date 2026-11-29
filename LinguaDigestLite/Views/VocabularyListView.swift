@@ -18,7 +18,8 @@ struct VocabularyListView: View {
     @ObservedObject var viewModel: VocabularyViewModel
     @ObservedObject var sentenceViewModel: SentenceViewModel
     @Binding var selectedTab: Int
-    @Binding var navigateToArticleId: UUID?
+    /// P0-04: 携带定位信息的原文导航目标
+    @Binding var navigationTarget: ArticleNavigationTarget?
 
     @State private var searchText: String = ""
     @State private var showingAddCategory: Bool = false
@@ -133,10 +134,10 @@ struct VocabularyListView: View {
                     SentenceDetailView(sentence: sentence, sentenceViewModel: sentenceViewModel)
                 }
             }
-            .onReceive(sentenceViewModel.$navigateToArticleId) { articleId in
-                if let articleId {
-                    navigateToArticleId = articleId
-                    sentenceViewModel.navigateToArticleId = nil
+            .onReceive(sentenceViewModel.$navigationTarget) { target in
+                if let target {
+                    navigationTarget = target
+                    sentenceViewModel.navigationTarget = nil
                 }
             }
             .onAppear {
@@ -414,7 +415,7 @@ struct VocabularyListView: View {
                                 SpeechService.shared.speak(sentence.sentence)
                             },
                             onJumpToSource: {
-                                navigateToArticleId = sentence.articleId
+                                sentenceViewModel.jumpToSource(for: sentence)
                             }
                         )
                         .swipeActions(edge: .trailing) {

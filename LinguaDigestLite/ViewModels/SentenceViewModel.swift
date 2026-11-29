@@ -16,7 +16,8 @@ class SentenceViewModel: ObservableObject {
     @Published var searchText: String = ""
     @Published var showingEditSheet: Bool = false
     @Published var currentEditSentence: SavedSentence?
-    @Published var navigateToArticleId: UUID?
+    /// P0-04: 携带段落/字符偏移/高亮文本的原文导航目标
+    @Published var navigationTarget: ArticleNavigationTarget?
 
     private let databaseManager = DatabaseManager.shared
     private var cancellables = Set<AnyCancellable>()
@@ -108,9 +109,15 @@ class SentenceViewModel: ObservableObject {
 
     // MARK: - 跳转到原文
 
+    /// P0-04: 跳转到原文并携带定位信息（段落/字符偏移/高亮原句）
     func jumpToSource(for sentence: SavedSentence) {
         guard let articleId = sentence.articleId else { return }
-        navigateToArticleId = articleId
+        navigationTarget = ArticleNavigationTarget(
+            articleId: articleId,
+            targetParagraphIndex: sentence.paragraphIndex,
+            targetCharOffset: sentence.charOffset,
+            highlightText: sentence.sentence
+        )
     }
 
     // MARK: - 通知监听

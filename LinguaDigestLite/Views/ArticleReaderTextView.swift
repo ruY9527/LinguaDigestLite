@@ -23,6 +23,10 @@ struct ArticleReaderTextView: UIViewRepresentable {
     let autoHighlightEnabled: Bool
     /// P0-03：当前朗读句在拼接文本中的 UTF-16 范围（淡蓝底高亮 + 自动滚动，不改动 attributedText）
     let speakingSentenceRange: NSRange?
+    /// P0-04：收藏句跳转原文的临时高亮范围（黄色底，2.5 秒后渐隐）
+    let targetHighlightRange: NSRange?
+    /// P0-04: 目标句在正文中的相对位置（0...1），供外层精确定位滚动
+    let onTargetHighlightFraction: (CGFloat) -> Void
     /// 双击单词回调：单词、屏幕坐标、单词在全文 UTF-16 中的字符偏移
     let onWordDoubleTap: (String, CGPoint, Int) -> Void
     let onCloseWordDefinition: () -> Void
@@ -93,6 +97,13 @@ struct ArticleReaderTextView: UIViewRepresentable {
             range: speakingSentenceRange,
             textView: textView,
             onFraction: onSpeakingSentenceFraction
+        )
+
+        // P0-04: 收藏句跳转原文的临时高亮（同样用临时属性，渐隐由外层控制）
+        context.coordinator.updateTargetHighlight(
+            range: targetHighlightRange,
+            textView: textView,
+            onFraction: onTargetHighlightFraction
         )
 
         context.coordinator.handleClearSelectionIfNeeded(
@@ -276,6 +287,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
         private var onSpeakFromSentence: ((NSRange) -> Void)?
         /// P0-03: 当前朗读句高亮的稳定属性标记
         private var speakingHighlightRange: NSRange?
+        /// P0-04: 收藏句跳转原文临时高亮的稳定属性标记
+        private var targetHighlightRange: NSRange?
 
         func updateCallbacks(
             content: String,
@@ -341,6 +354,46 @@ struct ArticleReaderTextView: UIViewRepresentable {
             let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
             DispatchQueue.main.async {
                 onFraction(fraction)
+            }
+        }
+
+        /// P0-04: 收藏句跳转原文的临时黄色底高亮；range 为 nil 时清除。
+        /// 用 layoutManager 临时属性，不动 attributedText，渐隐由外层把 range 置 nil 触发。
+        func updateTargetHighlight(
+            range: NSRange?,
+            textView: UITextView,
+            onFraction: ((CGFloat) -> Void)? = nil
+        ) {
+            let layout = textView.layoutManager
+            let textLength = textView.attributedText.length
+
+            // 只在 range 发生变化时重新定位滚动，避免 SwiftUI 反复重绘打断用户滚动
+            let rangeChanged = targetHighlightRange?.location != range?.location
+                || targetHighlightRange?.length != range?.length
+
+            if let previous = targetHighlightRange {
+                let upper = min(textLength, previous.location + previous.length)
+                if upper > previous.location {
+                    layout.removeTemporaryAttribute(
+                        .backgroundColor,
+                        forCharacterRange: NSRange(location: previous.location, length: upper - previous.location)
+                    )
+                }
+            }
+            targetHighlightRange = range
+
+            guard let range, range.length > 0 else { return }
+            let upper = min(textLength, range.location + range.length)
+            guard upper > range.location else { return }
+            let safe = NSRange(location: range.location, length: upper - range.location)
+            let highlight = UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 0.75)
+            layout.addTemporaryAttribute(.backgroundColor, value: highlight, forCharacterRange: safe)
+
+            if rangeChanged {
+                let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
+                DispatchQueue.main.async {
+                    onFraction?(fraction)
+                }
             }
         }
 

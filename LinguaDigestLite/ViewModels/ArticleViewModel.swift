@@ -94,6 +94,14 @@ class ArticleViewModel: ObservableObject {
         loadArticles()
     }
 
+    /// P0-04: 一键把当前筛选范围内的文章全部标为已读
+    @discardableResult
+    func markAllAsRead() -> Int {
+        let count = databaseManager.markAllArticlesAsRead(feedId: selectedFeedId)
+        loadArticles()
+        return count
+    }
+
     /// 切换收藏状态
     func toggleFavorite(_ article: Article) {
         databaseManager.toggleArticleFavorite(article)

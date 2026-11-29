@@ -14,6 +14,8 @@ import Translation
 /// 阅读器视图
 struct ReaderView: View {
     let article: Article
+    /// P0-04: 收藏句跳转原文的定位目标（可选；普通打开文章时为 nil）
+    let navigationTarget: ArticleNavigationTarget?
 
     @StateObject private var viewModel: ReaderViewModel
     @StateObject private var textTranslationViewModel = TextTranslationViewModel()
@@ -33,9 +35,13 @@ struct ReaderView: View {
     @State private var scrollToTopRequest: Int = 0
     /// P0-03: 朗读倍速（0.75/1.0/1.25/1.5）
     @State private var speechRateMultiplier: Double = 1.0
+    /// P0-04: 原文定位高亮文本（2.5 秒后渐隐）
+    @State private var targetHighlightText: String? = nil
+    @State private var highlightFadeTask: Task<Void, Never>?
 
-    init(article: Article) {
+    init(article: Article, navigationTarget: ArticleNavigationTarget? = nil) {
         self.article = article
+        self.navigationTarget = navigationTarget
         self._viewModel = StateObject(wrappedValue: ReaderViewModel(article: article))
     }
 
@@ -169,6 +175,8 @@ struct ReaderView: View {
                 // P0-02: 离开时强制保存最终进度
                 progressSaveTask?.cancel()
                 saveCurrentProgress()
+                // P0-04: 取消目标句渐隐任务
+                highlightFadeTask?.cancel()
             }
             .sheet(isPresented: $viewModel.showingSystemDictionarySheet, onDismiss: {
                 viewModel.closeWordDefinition()
@@ -285,7 +293,12 @@ struct ReaderView: View {
                         // P0-02: 内容加载完成后恢复上次阅读位置
                         .onChange(of: viewModel.isLoadingContent) { loading in
                             if !loading {
-                                restorePositionIfNeeded(proxy: proxy)
+                                // P0-04: 收藏句跳转优先，其次才恢复上次阅读位置
+                                if navigationTarget?.highlightText != nil {
+                                    applyNavigationTargetIfNeeded()
+                                } else {
+                                    restorePositionIfNeeded(proxy: proxy)
+                                }
                             }
                         }
                         // P0-02: 回到顶部请求
@@ -388,6 +401,10 @@ struct ReaderView: View {
             highlights: viewModel.highlights,
             autoHighlightEnabled: userSettings.readingSettings.autoHighlightNewWords,
             speakingSentenceRange: viewModel.isSpeaking ? viewModel.currentSentenceRange : nil,
+            targetHighlightRange: targetHighlightRange,
+            onTargetHighlightFraction: { fraction in
+                handleTargetHighlightFraction(fraction)
+            },
             onWordDoubleTap: { word, position, characterIndex in
                 handleWordDoubleTap(word, position: position, characterIndex: characterIndex)
             },
@@ -881,6 +898,40 @@ struct ReaderView: View {
     }
 
     // MARK: - P0-02 阅读进度追踪与断点续读
+
+    /// P0-04: 收藏句跳转原文的临时高亮范围（相对渲染文本/拼接文本的 UTF-16 偏移）
+    private var targetHighlightRange: NSRange? {
+        guard let text = targetHighlightText, !text.isEmpty else { return nil }
+        let composed = TextHighlightAnalyzer.composedText(from: viewModel.content)
+        guard let swiftRange = composed.range(of: text, options: [.caseInsensitive]) else { return nil }
+        return NSRange(swiftRange, in: composed)
+    }
+
+    /// P0-04: 收到目标句在正文中的相对位置 → 精确定位滚动（只在目标高亮期间生效）
+    private func handleTargetHighlightFraction(_ fraction: CGFloat) {
+        guard targetHighlightText != nil else { return }
+        let scrollable = max(contentHeight - viewportHeight, 0)
+        guard scrollable > 0 else { return }
+        let targetOffset = CGFloat(-1) * fraction * scrollable
+        withAnimation(.easeInOut(duration: 0.3)) {
+            scrollOffset = targetOffset
+        }
+    }
+
+    /// P0-04: 应用收藏句定位并启动 2.5 秒后渐隐
+    private func applyNavigationTargetIfNeeded() {
+        guard let target = navigationTarget, let text = target.highlightText, !text.isEmpty else { return }
+        targetHighlightText = text
+        highlightFadeTask?.cancel()
+        highlightFadeTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.4)) {
+                    targetHighlightText = nil
+                }
+            }
+        }
+    }
 
     /// 处理滚动偏移：计算进度并防抖保存（≥2% 变化或停 500ms）
     private func handleScrollOffsetChange(_ offset: CGFloat) {

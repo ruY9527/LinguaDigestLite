@@ -539,3 +539,14 @@
 "reader.sentenceProgress" = "Sentence %d / %d";
 "reader.repeatSentence" = "Repeat Sentence";
 "speech.speed" = "Speed";
+
+/* === P0-04: Filter by source, mark all read, auto-translate saved sentence === */
+"alert.markAllDone" = "All articles in this list are now marked as read";
+"filter.bySource" = "Filter by Source";
+"filter.allSources" = "All Sources";
+"action.markAllRead" = "Mark All as Read";
+"action.autoTranslate" = "Auto Translate";
+"hint.webTranslationTitle" = "Use Web Translation";
+"hint.webTranslationMessage" = "In-app translation is unavailable on this iOS version. You can translate in a browser, or copy the source text and paste it into the translation field.";
+"action.openWebTranslation" = "Open Web Translation";
+"action.copyTranslationSource" = "Copy Source Text";

@@ -539,3 +539,14 @@
 "reader.sentenceProgress" = "第 %d / %d 句";
 "reader.repeatSentence" = "单句复读";
 "speech.speed" = "倍速";
+
+/* === P0-04: 按源筛选、批量已读与收藏句自动翻译 === */
+"alert.markAllDone" = "已将当前列表全部标为已读";
+"filter.bySource" = "按源筛选";
+"filter.allSources" = "全部来源";
+"action.markAllRead" = "全部标为已读";
+"action.autoTranslate" = "自动翻译";
+"hint.webTranslationTitle" = "使用网页翻译";
+"hint.webTranslationMessage" = "当前系统版本不支持应用内翻译，可在浏览器中翻译，或复制原文后粘贴到译文框。";
+"action.openWebTranslation" = "打开网页翻译";
+"action.copyTranslationSource" = "复制原文";

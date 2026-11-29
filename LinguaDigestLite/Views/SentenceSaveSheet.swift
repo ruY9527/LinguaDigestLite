@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if canImport(Translation)
+import Translation
+#endif
 
 /// 句子收藏弹窗
 struct SentenceSaveSheet: View {
@@ -13,6 +16,10 @@ struct SentenceSaveSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editableTranslation: String = ""
     @State private var editableNotes: String = ""
+    // P0-04: iOS 17.4+ 原生翻译请求；iOS 16 降级为网页翻译 + 剪贴板粘贴
+    @State private var translationRequestID = 0
+    @State private var isTranslating = false
+    @State private var showingWebTranslationHint = false
 
     var body: some View {
         NavigationStack {
@@ -37,9 +44,25 @@ struct SentenceSaveSheet: View {
 
                         // 翻译
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(L("sentence.translation"))
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
+                            HStack {
+                                Text(L("sentence.translation"))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                                // P0-04: 一键自动翻译填入译文框
+                                if isTranslating {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Button {
+                                        requestAutoTranslation()
+                                    } label: {
+                                        Label(L("action.autoTranslate"), systemImage: "sparkles")
+                                            .font(.caption)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
                             TextField(L("sentence.translationPlaceholder"), text: $editableTranslation, axis: .vertical)
                                 .lineLimit(2...4)
                                 .padding(10)
@@ -145,8 +168,82 @@ struct SentenceSaveSheet: View {
             .onDisappear {
                 NotificationCenter.default.post(name: .clearTextSelection, object: nil)
             }
+            // P0-04: iOS 17.4+ 原生翻译结果回填译文框（零尺寸桥接视图承载 translationTask）
+            .overlay { nativeTranslationBridge }
+            .alert(L("hint.webTranslationTitle"), isPresented: $showingWebTranslationHint) {
+                Button(L("action.openWebTranslation")) {
+                    TranslationService.shared.openGoogleTranslate(text: viewModel.pendingSentence)
+                }
+                Button(L("action.copyTranslationSource")) {
+                    UIPasteboard.general.string = viewModel.pendingSentence
+                }
+                Button(L("common.cancel"), role: .cancel) {}
+            } message: {
+                Text(L("hint.webTranslationMessage"))
+            }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
+
+    /// P0-04: iOS 17.4+ 桥接视图——用 translationTask 请求原生翻译并回填译文框；
+    /// iOS 16 或无 Translation 框架时为空视图。
+    @ViewBuilder
+    private var nativeTranslationBridge: some View {
+#if canImport(Translation)
+        if #available(iOS 17.4, *) {
+            NativeTranslationBridgeView(
+                requestID: translationRequestID,
+                sourceText: viewModel.pendingSentence,
+                isTranslating: $isTranslating
+            ) { translated in
+                editableTranslation = translated
+            }
+            .frame(width: 0, height: 0)
+        }
+#endif
+    }
+
+    /// P0-04: 触发自动翻译。iOS 17.4+ 通过 translationTask 静默翻译回填译文框；
+    /// iOS 16 降级为网页翻译 + 复制原文的提示。
+    private func requestAutoTranslation() {
+        if TranslationService.shared.supportsNativeTranslationPresentation {
+            translationRequestID += 1
+        } else {
+            showingWebTranslationHint = true
+        }
+    }
 }
+
+// MARK: - P0-04 原生翻译桥接视图（iOS 17.4+）
+
+#if canImport(Translation)
+@available(iOS 17.4, *)
+private struct NativeTranslationBridgeView: View {
+    let requestID: Int
+    let sourceText: String
+    @Binding var isTranslating: Bool
+    let onResult: (String) -> Void
+
+    @State private var configuration: TranslationSession.Configuration?
+
+    var body: some View {
+        EmptyView()
+            .task(id: requestID) {
+                guard requestID > 0, !sourceText.isEmpty else { return }
+                configuration = TranslationSession.Configuration()
+            }
+            .translationTask(configuration) { session in
+                guard !sourceText.isEmpty else { return }
+                isTranslating = true
+                do {
+                    let response = try await session.translate(sourceText)
+                    onResult(response.targetText)
+                } catch {
+                    // 翻译失败保留用户已填内容，不覆盖译文框
+                }
+                isTranslating = false
+            }
+    }
+}
+#endif

@@ -12,13 +12,20 @@ struct ArticleListView: View {
     @ObservedObject var viewModel: ArticleViewModel
     @ObservedObject var feedViewModel: FeedViewModel
     @Binding var selectedTab: Int
-    @Binding var navigateToArticleId: UUID?
+    /// P0-04: 携带定位信息的文章导航目标（收藏句跳转原文）
+    @Binding var navigationTarget: ArticleNavigationTarget?
+    /// P0-04: 来自 RSS 源页的跨 Tab 筛选
+    @Binding var selectedFeedFilterId: UUID?
 
     @State private var searchText: String = ""
     @State private var selectedArticle: Article?
     @State private var showingReader: Bool = false
     @State private var showingSourceInfoArticle: Article? = nil  // 当前显示来源信息的文章
     @State private var showingArticleMissingAlert: Bool = false  // P1-09: 跳转目标已被删除
+    /// P0-04: 传给 ReaderView 的定位目标（sheet 内独立持有，避免共享绑定被提前清空）
+    @State private var readerTarget: ArticleNavigationTarget? = nil
+    /// P0-04: 显示"已全部标为已读"反馈
+    @State private var showingMarkAllDone: Bool = false
 
     /// P2-02: Feed 字典，O(1) 查找文章所属源；清理未使用的 sourceInfoPosition
     private var feedsById: [UUID: Feed] {
@@ -56,24 +63,35 @@ struct ArticleListView: View {
             // P2-02: 关闭阅读器后刷新已读/收藏状态
             .sheet(isPresented: $showingReader, onDismiss: {
                 viewModel.loadArticles()
+                readerTarget = nil
             }) {
                 if let article = selectedArticle {
-                    ReaderView(article: article)
+                    ReaderView(article: article, navigationTarget: readerTarget)
                 }
             }
             .alert(L("alert.articleMissing"), isPresented: $showingArticleMissingAlert) {
                 Button(L("common.ok"), role: .cancel) {}
             }
-            .onChange(of: navigateToArticleId) { articleId in
-                guard let articleId else { return }
-                // P1-09: 按 ID 直接查库，绕过当前筛选/搜索状态；查不到说明文章已被清理删除。
-                if let article = DatabaseManager.shared.fetchArticle(by: articleId) {
+            .alert(L("alert.markAllDone"), isPresented: $showingMarkAllDone) {
+                Button(L("common.ok"), role: .cancel) {}
+            }
+            // P0-04: 收藏句跳转原文（携带段落/字符偏移/高亮文本）
+            .onChange(of: navigationTarget) { target in
+                guard let target else { return }
+                if let article = DatabaseManager.shared.fetchArticle(by: target.articleId) {
                     selectedArticle = article
+                    readerTarget = target
                     showingReader = true
                 } else {
                     showingArticleMissingAlert = true
                 }
-                navigateToArticleId = nil
+                navigationTarget = nil
+            }
+            // P0-04: RSS 源页跨 Tab 筛选；消费后清空，避免下次进文章页仍被筛选
+            .onChange(of: selectedFeedFilterId) { feedId in
+                guard let feedId else { return }
+                viewModel.selectFeed(feedId: feedId)
+                selectedFeedFilterId = nil
             }
         }
     }
@@ -109,6 +127,37 @@ struct ArticleListView: View {
             }
 
             Spacer()
+
+            // P0-04: 按源筛选
+            Menu {
+                Button {
+                    viewModel.selectFeed(feedId: nil)
+                } label: {
+                    Label(L("filter.allSources"), systemImage: viewModel.selectedFeedId == nil ? "checkmark.circle.fill" : "circle")
+                }
+                Divider()
+                ForEach(feedViewModel.feeds) { feed in
+                    Button {
+                        viewModel.selectFeed(feedId: feed.id)
+                    } label: {
+                        Label(feed.title, systemImage: viewModel.selectedFeedId == feed.id ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+            } label: {
+                Image(systemName: "folder")
+                    .foregroundColor(viewModel.selectedFeedId == nil ? .blue : .orange)
+            }
+            .accessibilityLabel(L("filter.bySource"))
+
+            // P0-04: 一键把当前筛选范围全部标为已读
+            Button {
+                _ = viewModel.markAllAsRead()
+                showingMarkAllDone = true
+            } label: {
+                Image(systemName: "checkmark.double")
+                    .foregroundColor(.blue)
+            }
+            .accessibilityLabel(L("action.markAllRead"))
 
             // 刷新按钮（FIX-04: 与下拉刷新一致，强制拉取并在主线程刷新列表）
             Button {

@@ -142,6 +142,24 @@ extension DatabaseManager {
         try? db?.execute("UPDATE articles SET isRead = 1 WHERE id = ?", params: [article.id.uuidString])
     }
 
+    /// P0-04: 批量把文章标记为已读；传入 feedId 时仅标记该源，nil 表示全部。
+    /// 返回实际更新的行数。核心数据库操作显式捕捉错误，不静默吞错。
+    @discardableResult
+    func markAllArticlesAsRead(feedId: UUID?) -> Int {
+        do {
+            if let feedId {
+                try db?.execute("UPDATE articles SET isRead = 1 WHERE isRead = 0 AND feedId = ?", params: [feedId.uuidString])
+                return Int(db?.changes ?? 0)
+            } else {
+                try db?.execute("UPDATE articles SET isRead = 1 WHERE isRead = 0")
+                return Int(db?.changes ?? 0)
+            }
+        } catch {
+            print("❌ ArticleStorage.markAllArticlesAsRead failed: \(error)")
+            return 0
+        }
+    }
+
     func toggleArticleFavorite(_ article: Article) -> Bool {
         let rows = try? db?.query("SELECT isFavorite FROM articles WHERE id = ?", params: [article.id.uuidString])
         guard let row = rows?.first else { return false }

@@ -120,15 +120,11 @@ class TranslationService: NSObject {
     
     // MARK: - 内置简易翻译（用于快速预览）
     
-    /// 内置简易翻译（仅用于句子快速预览，非完整翻译）
-    /// 使用 iOS Translation framework 翻译句子，不可用时返回 nil
+    /// 句子收藏时的同步预填译文。
+    /// P0-04: 原生翻译必须异步（iOS 17.4+ TranslationSession），无法在此同步返回；
+    /// 实际翻译由 SentenceSaveSheet 的 translationTask 异步回填译文框，
+    /// iOS 16 则降级为网页翻译 + 复制原文。此处返回 nil 表示无同步预填值。
     func quickTranslateSentence(_ sentence: String) -> String? {
-        // iOS 17.4+ 支持 app 内 Translation framework
-        if #available(iOS 17.4, *) {
-            // Translation framework 需要异步调用，此处返回 nil
-            // 用户可通过"翻译句子"按钮获取翻译
-            return nil
-        }
         return nil
     }
     
