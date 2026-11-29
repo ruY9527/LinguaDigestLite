@@ -734,18 +734,32 @@ class DictionaryImportService: NSObject, ObservableObject {
             
         case .csv:
             let header = "word,phonetic,partOfSpeech,definition,example,frequency,level"
-            let rows = customEntries.map { entry in
-                [entry.word, entry.phoneticUS ?? "", entry.partOfSpeech ?? "", entry.definition ?? "",
-                 entry.example ?? "", "\(entry.frequency ?? 0)", entry.level ?? ""]
-                    .map { "\"\(escapeCSV($0))\"" }
-                    .joined(separator: ",")
+            let rows: [String] = customEntries.map { (entry: DictionaryEntry) -> String in
+                let fields: [String] = [
+                    entry.word,
+                    entry.phoneticUS ?? "",
+                    entry.partOfSpeech ?? "",
+                    entry.definition ?? "",
+                    entry.example ?? "",
+                    String(entry.frequency ?? 0),
+                    entry.level ?? ""
+                ]
+                return fields.map { "\"\(escapeCSV($0))\"" }.joined(separator: ",")
             }
             content = header + "\n" + rows.joined(separator: "\n")
             
         case .txt:
-            content = customEntries.map { entry in
-                "\(entry.word)|\(entry.phoneticUS ?? "")|\(entry.partOfSpeech ?? "")|\(entry.definition ?? "")|\(entry.example ?? "")"
-            }.joined(separator: "\n")
+            let lines: [String] = customEntries.map { (entry: DictionaryEntry) -> String in
+                let fields: [String] = [
+                    entry.word,
+                    entry.phoneticUS ?? "",
+                    entry.partOfSpeech ?? "",
+                    entry.definition ?? "",
+                    entry.example ?? ""
+                ]
+                return fields.joined(separator: "|")
+            }
+            content = lines.joined(separator: "\n")
         }
         
         do {

@@ -309,7 +309,7 @@ class FeedViewModel: ObservableObject {
                 resolvedTitle = parsedURL.host ?? normalizedURL
             }
 
-            let newFeed = Feed(
+            var newFeed = Feed(
                 title: resolvedTitle,
                 link: fetchResult.feed?.link ?? normalizedURL,
                 feedUrl: normalizedURL,

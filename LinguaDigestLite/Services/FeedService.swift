@@ -98,10 +98,18 @@ class FeedService {
         return nil
     }
 
+    /// 将 IANA 字符集名称（如 "utf-8" / "iso-8859-1" / "windows-1252"）转为 String.Encoding
+    private static func stringEncoding(fromCharsetName charsetName: String) -> String.Encoding? {
+        let cfEncoding = CFStringConvertIANACharSetNameToEncoding(charsetName as CFString)
+        guard cfEncoding != kCFStringEncodingInvalidId else { return nil }
+        let nsEncoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding)
+        return String.Encoding(rawValue: nsEncoding)
+    }
+
     /// P1-06: 按 charset -> UTF-8 -> ISO-Latin-1 -> Windows-1252 顺序解码 HTML
     private static func decodeHTMLData(_ data: Data, charsetHeader: String?) -> String? {
         if let charsetHeader,
-           let encoding = String.Encoding(charsetName: charsetHeader),
+           let encoding = Self.stringEncoding(fromCharsetName: charsetHeader),
            let decoded = String(data: data, encoding: encoding) {
             return decoded
         }

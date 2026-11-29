@@ -130,11 +130,16 @@ class ReaderViewModel: ObservableObject {
             .store(in: &cancellables)
 
         // P0-01：设置变化（高亮开关 / 词汇等级）时后台重新分析，实时更新高亮
-        userSettings.$readingSettings
-            .map { ($0.autoHighlightNewWords, $0.vocabularyLevel) }
-            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
+        let highlightSettingChanges = userSettings.$readingSettings
+            .map { (settings: ReadingSettings) -> (Bool, VocabularyLevel) in
+                (settings.autoHighlightNewWords, settings.vocabularyLevel)
+            }
+            .removeDuplicates { (lhs: (Bool, VocabularyLevel), rhs: (Bool, VocabularyLevel)) -> Bool in
+                lhs.0 == rhs.0 && lhs.1 == rhs.1
+            }
             .dropFirst()
             .receive(on: DispatchQueue.main)
+        highlightSettingChanges
             .sink { [weak self] _ in
                 self?.scheduleHighlightAnalysis()
             }

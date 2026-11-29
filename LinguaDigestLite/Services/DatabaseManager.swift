@@ -269,7 +269,7 @@ class DatabaseManager {
 
         do {
             try fm.removeItem(atPath: dbPath)
-            try fm.moveItem(atPath: snapshotPath, to: dbPath)
+            try fm.moveItem(atPath: snapshotPath, toPath: dbPath)
             db = try SQLiteHelper(path: dbPath)
             try createTables()
             sanitizeLiteralNilValues()
@@ -280,7 +280,7 @@ class DatabaseManager {
             // Roll back to the pre-restore hot backup.
             try? fm.removeItem(atPath: dbPath)
             if fm.fileExists(atPath: backupPath) {
-                try? fm.moveItem(atPath: backupPath, to: dbPath)
+                try? fm.moveItem(atPath: backupPath, toPath: dbPath)
             }
             db = try? SQLiteHelper(path: dbPath)
             throw error
