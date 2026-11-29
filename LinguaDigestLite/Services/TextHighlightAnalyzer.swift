@@ -77,7 +77,7 @@ enum TextHighlightAnalyzer {
         // 1. 用 NLTagger 遍历所有词，收集 lemma + 词性 + 范围
         let tagger = NLTagger(tagSchemes: [.lemma, .lexicalClass, .nameType])
         tagger.string = displayText
-        let fullNSRange = NSRange(displayText.startIndex..., in: displayText)
+        let fullRange = displayText.startIndex..<displayText.endIndex
         let options: NLTagger.Options = [.omitPunctuation, .omitWhitespace, .omitOther, .joinNames]
 
         struct Candidate {
@@ -86,11 +86,11 @@ enum TextHighlightAnalyzer {
         }
         var candidates: [Candidate] = []
 
-        tagger.enumerateTags(in: fullNSRange, unit: .word, scheme: .lexicalClass, options: options) { lexicalTag, tokenNSRange in
+        tagger.enumerateTags(in: fullRange, unit: .word, scheme: .lexicalClass, options: options) { lexicalTag, tokenRange in
             guard let lexicalTag else { return true }
 
             // 过滤专有名词（人名/地名/机构名）与数字
-            if let nameTag = tagger.tag(at: tokenNSRange.lowerBound, unit: .word, scheme: .nameType).0,
+            if let nameTag = tagger.tag(at: tokenRange.lowerBound, unit: .word, scheme: .nameType).0,
                isProperName(nameTag) {
                 return true
             }
@@ -98,7 +98,6 @@ enum TextHighlightAnalyzer {
                 return true
             }
 
-            guard let tokenRange = Range(tokenNSRange, in: displayText) else { return true }
             let surface = String(displayText[tokenRange])
             guard surface.count >= 3 else { return true } // 短于 3 字母视为停用词
 
@@ -108,6 +107,7 @@ enum TextHighlightAnalyzer {
             let lemma = rawLemma.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
             guard !lemma.isEmpty, !stopWords.contains(lemma) else { return true }
 
+            let tokenNSRange = NSRange(tokenRange, in: displayText)
             candidates.append(Candidate(lemma: lemma, nsRange: tokenNSRange))
             return true
         }

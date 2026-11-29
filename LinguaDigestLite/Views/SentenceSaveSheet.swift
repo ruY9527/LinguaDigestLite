@@ -207,12 +207,12 @@ struct SentenceSaveSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    /// P0-04: iOS 17.4+ 桥接视图——用 translationTask 请求原生翻译并回填译文框；
-    /// iOS 16 或无 Translation 框架时为空视图。
+    /// P0-04: iOS 18.0+ 桥接视图——用 translationTask 请求原生翻译并回填译文框；
+    /// iOS 16–17 或无 Translation 框架时为空视图。
     @ViewBuilder
     private var nativeTranslationBridge: some View {
 #if canImport(Translation)
-        if #available(iOS 17.4, *) {
+        if #available(iOS 18.0, *) {
             NativeTranslationBridgeView(
                 requestID: translationRequestID,
                 sourceText: viewModel.pendingSentence,
@@ -225,21 +225,23 @@ struct SentenceSaveSheet: View {
 #endif
     }
 
-    /// P0-04: 触发自动翻译。iOS 17.4+ 通过 translationTask 静默翻译回填译文框；
-    /// iOS 16 降级为网页翻译 + 复制原文的提示。
+    /// P0-04: 触发自动翻译。iOS 18.0+ 通过 translationTask 静默翻译回填译文框；
+    /// iOS 16–17 降级为网页翻译 + 复制原文的提示。
     private func requestAutoTranslation() {
-        if TranslationService.shared.supportsNativeTranslationPresentation {
+#if canImport(Translation)
+        if #available(iOS 18.0, *) {
             translationRequestID += 1
-        } else {
-            showingWebTranslationHint = true
+            return
         }
+#endif
+        showingWebTranslationHint = true
     }
 }
 
-// MARK: - P0-04 原生翻译桥接视图（iOS 17.4+）
+// MARK: - P0-04 原生翻译桥接视图（iOS 18.0+）
 
 #if canImport(Translation)
-@available(iOS 17.4, *)
+@available(iOS 18.0, *)
 private struct NativeTranslationBridgeView: View {
     let requestID: Int
     let sourceText: String

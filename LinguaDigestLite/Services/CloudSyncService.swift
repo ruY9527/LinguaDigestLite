@@ -39,7 +39,7 @@ final class CloudSyncService: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private let database = CKContainer.default().privateCloudDatabase
-    private let zoneID = CKRecordZone.ID(zoneName: Self.zoneName, ownerName: CKCurrentUserDefaultName)
+    private let zoneID = CKRecordZone.ID(zoneName: CloudSyncService.zoneName, ownerName: CKCurrentUserDefaultName)
 
     private static let zoneName = "LinguaDigestSyncZone"
     private static let tables = ["feeds", "articles", "vocabulary", "categories", "saved_sentences"]
