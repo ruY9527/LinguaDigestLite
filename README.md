@@ -1,5 +1,7 @@
 # LinguaDigestLite
 
+[![iOS Build Check](https://github.com/ruY9527/LinguaDigestLite/actions/workflows/ios-build.yml/badge.svg)](https://github.com/ruY9527/LinguaDigestLite/actions/workflows/ios-build.yml)
+
 <p align="center">
   <img src="LinguaDigestLite/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" alt="LinguaDigestLite Logo" width="120">
 </p>

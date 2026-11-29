@@ -1,0 +1,118 @@
+name: iOS Build Check
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'LinguaDigestLite/**'
+      - 'LinguaDigestLite.xcodeproj/**'
+      - '.github/workflows/ios-build.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'LinguaDigestLite/**'
+      - 'LinguaDigestLite.xcodeproj/**'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'Build configuration'
+        required: true
+        default: 'Debug'
+        type: choice
+        options:
+          - Debug
+          - Release
+      export_unsigned_ipa:
+        description: 'Also build and upload unsigned .ipa artifact (for sideloading)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build iOS App
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show Xcode and Swift environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          xcodebuild -list -project LinguaDigestLite.xcodeproj
+
+      - name: Lint plist and localization strings
+        run: |
+          plutil -lint LinguaDigestLite/Info.plist
+          find LinguaDigestLite/Resources -name "*.strings" -print0 | xargs -0 -n 1 plutil -lint
+          test -f LinguaDigestLite/Resources/ecdict.db
+
+      - name: Build for iOS Simulator
+        env:
+          BUILD_CONFIG: ${{ inputs.configuration || 'Debug' }}
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild build \
+            -project LinguaDigestLite.xcodeproj \
+            -scheme LinguaDigestLite \
+            -configuration "$BUILD_CONFIG" \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/simulator-build.log
+
+      - name: Build unsigned IPA (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_unsigned_ipa }}
+        env:
+          BUILD_CONFIG: ${{ inputs.configuration || 'Release' }}
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild build \
+            -project LinguaDigestLite.xcodeproj \
+            -scheme LinguaDigestLite \
+            -configuration "$BUILD_CONFIG" \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataDevice \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build/device-build.log
+
+          APP_PATH="build/DerivedDataDevice/Build/Products/${BUILD_CONFIG}-iphoneos/LinguaDigestLite.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -r -y ../LinguaDigestLite-unsigned.ipa Payload)
+
+      - name: Upload unsigned IPA artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_unsigned_ipa }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinguaDigestLite-unsigned-ipa
+          path: build/LinguaDigestLite-unsigned.ipa
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-logs
+          path: build/*.log
+          retention-days: 7
