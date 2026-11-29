@@ -708,3 +708,13 @@
 "backup.error.integrity" = "Backup integrity check failed.";
 "backup.error.dbUnavailable" = "The database is currently unavailable.";
 "backup.error.readDb" = "Could not read the database snapshot.";
+
+/* P2-02: iCloud incremental sync */
+"cloudSync.title" = "iCloud Sync";
+"cloudSync.enable" = "Enable iCloud Sync";
+"cloudSync.lastSync" = "Last synced";
+"cloudSync.neverSynced" = "Never";
+"cloudSync.syncNow" = "Sync Now";
+"cloudSync.syncing" = "Syncing…";
+"cloudSync.error" = "Sync error";
+"cloudSync.footer" = "Requires an iCloud account on this device and the iCloud Capability enabled in Xcode. Changes are merged by last-modified time; offline features are unaffected.";

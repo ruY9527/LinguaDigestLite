@@ -94,6 +94,8 @@
 		P1IUBF /* ImportArticleURLSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1IUFR; };
 		P2BKCF /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2BKFR; };
 		P2BRCF /* BackupRestoreSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2BRFR; };
+		P2CLBF /* CloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2CLFR; };
+		P2CSBF /* CloudSyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2CSFR; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -188,6 +190,8 @@
 		P1IUFR /* ImportArticleURLSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportArticleURLSheet.swift; sourceTree = "<group>"; };
 		P2BKFR /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupService.swift; sourceTree = "<group>"; };
 		P2BRFR /* BackupRestoreSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRestoreSheet.swift; sourceTree = "<group>"; };
+		P2CLFR /* CloudSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncService.swift; sourceTree = "<group>"; };
+		P2CSFR /* CloudSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncSettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -295,6 +299,7 @@
 				P1EFFR /* EditFeedSheetView.swift */,
 				P1IUFR /* ImportArticleURLSheet.swift */,
 				P2BRFR /* BackupRestoreSheet.swift */,
+				P2CSFR /* CloudSyncSettingsView.swift */,
 				A5000012 /* Review */,
 				A5000010 /* Components */,
 				A5000011 /* DictionaryImport */,
@@ -377,6 +382,7 @@
 				P1ASFR /* AIService.swift */,
 				P1OPFR /* OPMLService.swift */,
 				P2BKFR /* BackupService.swift */,
+				P2CLFR /* CloudSyncService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -554,6 +560,8 @@
 				P1IUBF /* ImportArticleURLSheet.swift in Sources */,
 				P2BKCF /* BackupService.swift in Sources */,
 				P2BRCF /* BackupRestoreSheet.swift in Sources */,
+				P2CLBF /* CloudSyncService.swift in Sources */,
+				P2CSBF /* CloudSyncSettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

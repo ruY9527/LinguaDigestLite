@@ -150,6 +150,58 @@ CREATE TABLE IF NOT EXISTS review_logs (
 CREATE INDEX IF NOT EXISTS idx_review_logs_date ON review_logs(dateKey);
 
 -- ============================================================
+-- Cloud Sync Metadata (P2-02)
+-- Mirrors DatabaseManager.ensureCloudSyncSchema(). Every synchronisable
+-- table carries updatedAt (LWW timestamp) and isDeleted (tombstone).
+-- Triggers keep updatedAt fresh without touching existing CRUD call sites.
+-- These ALTERs are also run idempotently at app startup by the manager.
+-- ============================================================
+ALTER TABLE feeds ADD COLUMN updatedAt REAL DEFAULT 0;
+ALTER TABLE feeds ADD COLUMN isDeleted INTEGER DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS trg_feeds_sync_updated AFTER UPDATE ON feeds
+  WHEN NEW.updatedAt = OLD.updatedAt
+  BEGIN UPDATE feeds SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_feeds_sync_inserted AFTER INSERT ON feeds
+  WHEN NEW.updatedAt = 0
+  BEGIN UPDATE feeds SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+
+ALTER TABLE articles ADD COLUMN updatedAt REAL DEFAULT 0;
+ALTER TABLE articles ADD COLUMN isDeleted INTEGER DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS trg_articles_sync_updated AFTER UPDATE ON articles
+  WHEN NEW.updatedAt = OLD.updatedAt
+  BEGIN UPDATE articles SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_articles_sync_inserted AFTER INSERT ON articles
+  WHEN NEW.updatedAt = 0
+  BEGIN UPDATE articles SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+
+ALTER TABLE vocabulary ADD COLUMN updatedAt REAL DEFAULT 0;
+ALTER TABLE vocabulary ADD COLUMN isDeleted INTEGER DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS trg_vocabulary_sync_updated AFTER UPDATE ON vocabulary
+  WHEN NEW.updatedAt = OLD.updatedAt
+  BEGIN UPDATE vocabulary SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_vocabulary_sync_inserted AFTER INSERT ON vocabulary
+  WHEN NEW.updatedAt = 0
+  BEGIN UPDATE vocabulary SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+
+ALTER TABLE categories ADD COLUMN updatedAt REAL DEFAULT 0;
+ALTER TABLE categories ADD COLUMN isDeleted INTEGER DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS trg_categories_sync_updated AFTER UPDATE ON categories
+  WHEN NEW.updatedAt = OLD.updatedAt
+  BEGIN UPDATE categories SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_categories_sync_inserted AFTER INSERT ON categories
+  WHEN NEW.updatedAt = 0
+  BEGIN UPDATE categories SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+
+ALTER TABLE saved_sentences ADD COLUMN updatedAt REAL DEFAULT 0;
+ALTER TABLE saved_sentences ADD COLUMN isDeleted INTEGER DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS trg_saved_sentences_sync_updated AFTER UPDATE ON saved_sentences
+  WHEN NEW.updatedAt = OLD.updatedAt
+  BEGIN UPDATE saved_sentences SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_saved_sentences_sync_inserted AFTER INSERT ON saved_sentences
+  WHEN NEW.updatedAt = 0
+  BEGIN UPDATE saved_sentences SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id; END;
+
+-- ============================================================
 -- Article Cleanup Queries (reference)
 -- ============================================================
 -- Delete read articles older than 30 days (except favorites):

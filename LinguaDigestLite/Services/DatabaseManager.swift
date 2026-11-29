@@ -22,6 +22,7 @@ class DatabaseManager {
             db = try SQLiteHelper(path: dbPath)
             try createTables()
             ensureVocabularyCategoryIdsColumn()
+            ensureCloudSyncSchema()
             try migrateFromUserDefaults()
             syncBuiltInFeeds()
             sanitizeLiteralNilValues()
@@ -214,6 +215,41 @@ class DatabaseManager {
 
     func ensureVocabularyCategoryIdsColumn() {
         try? db?.execute("ALTER TABLE vocabulary ADD COLUMN categoryIds TEXT")
+    }
+
+    // MARK: - Cloud Sync Schema (P2-02)
+
+    /// Idempotently adds sync metadata (updatedAt / isDeleted) to every
+    /// synchronisable table and installs triggers that maintain `updatedAt`
+    /// automatically. This keeps every existing INSERT/UPDATE call site intact:
+    /// the triggers stamp a new row on insert and refresh the stamp on update.
+    func ensureCloudSyncSchema() {
+        let tables = ["feeds", "articles", "vocabulary", "categories", "saved_sentences"]
+        for table in tables {
+            try? db?.execute("ALTER TABLE \(table) ADD COLUMN updatedAt REAL DEFAULT 0")
+            try? db?.execute("ALTER TABLE \(table) ADD COLUMN isDeleted INTEGER DEFAULT 0")
+            // SQLite triggers are non-recursive by default, so the inner UPDATE
+            // does not re-fire; the WHEN guard also protects explicit stamps.
+            try? db?.execute("""
+                CREATE TRIGGER IF NOT EXISTS trg_\(table)_sync_updated AFTER UPDATE ON \(table)
+                WHEN NEW.updatedAt = OLD.updatedAt
+                BEGIN
+                    UPDATE \(table) SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id;
+                END
+                """)
+            try? db?.execute("""
+                CREATE TRIGGER IF NOT EXISTS trg_\(table)_sync_inserted AFTER INSERT ON \(table)
+                WHEN NEW.updatedAt = 0
+                BEGIN
+                    UPDATE \(table) SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id;
+                END
+                """)
+            // Backfill pre-existing rows (created before P2-02, so stamped 0)
+            // once so the incremental push (updatedAt > lastPush) includes them.
+            try? db?.execute(
+                "UPDATE \(table) SET updatedAt = julianday('now') * 86400.0 WHERE updatedAt = 0"
+            )
+        }
     }
 
     // MARK: - Restore (P2-01)

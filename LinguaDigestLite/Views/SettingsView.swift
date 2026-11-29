@@ -57,6 +57,9 @@ struct SettingsView: View {
                 // P2-01: 数据备份与恢复
                 backupRestoreSection
 
+                // P2-02: iCloud 增量同步
+                CloudSyncSettingsView()
+
                 // 关于
                 aboutSection
             }

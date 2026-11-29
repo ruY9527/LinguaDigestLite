@@ -708,3 +708,13 @@
 "backup.error.integrity" = "备份数据完整性校验失败。";
 "backup.error.dbUnavailable" = "数据库当前不可用。";
 "backup.error.readDb" = "无法读取数据库快照。";
+
+/* P2-02: iCloud 增量同步 */
+"cloudSync.title" = "iCloud 同步";
+"cloudSync.enable" = "启用 iCloud 同步";
+"cloudSync.lastSync" = "上次同步";
+"cloudSync.neverSynced" = "尚未同步";
+"cloudSync.syncNow" = "立即同步";
+"cloudSync.syncing" = "正在同步…";
+"cloudSync.error" = "同步出错";
+"cloudSync.footer" = "需在当前设备登录 iCloud 并在 Xcode 中开启 iCloud Capability。同步按最后修改时间合并，不会改动本地未联网功能。";
