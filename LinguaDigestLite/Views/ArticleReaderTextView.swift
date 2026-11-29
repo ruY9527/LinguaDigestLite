@@ -339,76 +339,101 @@ struct ArticleReaderTextView: UIViewRepresentable {
             }
         }
 
-        /// P0-03: 用 layoutManager 临时属性给当前朗读句加淡蓝底色并自动滚动。
-        /// 临时属性不改动 attributedText 文本存储，因此不清空用户选区、高亮/查词互不干扰。
+        /// P0-03: 直接更新 textStorage 背景色属性给当前朗读句加淡蓝底色并自动滚动。
+        /// 不重设 attributedText，并保留用户当前选区，高亮/查词互不干扰。
         func updateSpeakingHighlight(
             range: NSRange?,
             textView: UITextView,
             onFraction: @escaping (CGFloat) -> Void
         ) {
-            let layout = textView.layoutManager
-            let textLength = textView.attributedText.length
+            let storage = textView.textStorage
+            let textLength = storage.length
+            let savedSelection = textView.selectedRange
 
-            // 先清除上一次的朗读句临时底色
+            storage.beginEditing()
+            // 先清除上一次的朗读句底色
             if let previous = speakingHighlightRange {
                 let upper = min(textLength, previous.location + previous.length)
                 if upper > previous.location {
-                    layout.removeTemporaryAttribute(
+                    storage.removeAttribute(
                         .backgroundColor,
-                        forCharacterRange: NSRange(location: previous.location, length: upper - previous.location)
+                        range: NSRange(location: previous.location, length: upper - previous.location)
                     )
                 }
             }
             speakingHighlightRange = range
 
-            guard let range, range.length > 0 else { return }
-            let upper = min(textLength, range.location + range.length)
-            guard upper > range.location else { return }
-            let safe = NSRange(location: range.location, length: upper - range.location)
-            let highlight = UIColor(red: 0.85, green: 0.92, blue: 1.0, alpha: 0.55)
-            layout.addTemporaryAttribute(.backgroundColor, value: highlight, forCharacterRange: safe)
+            var appliedRange: NSRange?
+            if let range, range.length > 0 {
+                let upper = min(textLength, range.location + range.length)
+                if upper > range.location {
+                    let safe = NSRange(location: range.location, length: upper - range.location)
+                    let highlight = UIColor(red: 0.85, green: 0.92, blue: 1.0, alpha: 0.55)
+                    storage.addAttribute(.backgroundColor, value: highlight, range: safe)
+                    appliedRange = safe
+                }
+            }
+            storage.endEditing()
 
+            if textView.selectedRange != savedSelection,
+               savedSelection.location + savedSelection.length <= textLength {
+                textView.selectedRange = savedSelection
+            }
+
+            guard let safe = appliedRange else { return }
             // 当前句相对全文位置，交给外层 ScrollView 滚动；延迟到异步避免在视图更新期修改 @State
-            let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
+            let fraction = min(1, max(0, CGFloat(safe.location) / CGFloat(max(textLength, 1))))
             DispatchQueue.main.async {
                 onFraction(fraction)
             }
         }
 
         /// P0-04: 收藏句跳转原文的临时黄色底高亮；range 为 nil 时清除。
-        /// 用 layoutManager 临时属性，不动 attributedText，渐隐由外层把 range 置 nil 触发。
+        /// 直接更新 textStorage 背景色属性，不动 attributedText，渐隐由外层把 range 置 nil 触发。
         func updateTargetHighlight(
             range: NSRange?,
             textView: UITextView,
             onFraction: ((CGFloat) -> Void)? = nil
         ) {
-            let layout = textView.layoutManager
-            let textLength = textView.attributedText.length
+            let storage = textView.textStorage
+            let textLength = storage.length
+            let savedSelection = textView.selectedRange
 
             // 只在 range 发生变化时重新定位滚动，避免 SwiftUI 反复重绘打断用户滚动
             let rangeChanged = targetHighlightRange?.location != range?.location
                 || targetHighlightRange?.length != range?.length
 
+            storage.beginEditing()
             if let previous = targetHighlightRange {
                 let upper = min(textLength, previous.location + previous.length)
                 if upper > previous.location {
-                    layout.removeTemporaryAttribute(
+                    storage.removeAttribute(
                         .backgroundColor,
-                        forCharacterRange: NSRange(location: previous.location, length: upper - previous.location)
+                        range: NSRange(location: previous.location, length: upper - previous.location)
                     )
                 }
             }
             targetHighlightRange = range
 
-            guard let range, range.length > 0 else { return }
-            let upper = min(textLength, range.location + range.length)
-            guard upper > range.location else { return }
-            let safe = NSRange(location: range.location, length: upper - range.location)
-            let highlight = UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 0.75)
-            layout.addTemporaryAttribute(.backgroundColor, value: highlight, forCharacterRange: safe)
+            var appliedRange: NSRange?
+            if let range, range.length > 0 {
+                let upper = min(textLength, range.location + range.length)
+                if upper > range.location {
+                    let safe = NSRange(location: range.location, length: upper - range.location)
+                    let highlight = UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 0.75)
+                    storage.addAttribute(.backgroundColor, value: highlight, range: safe)
+                    appliedRange = safe
+                }
+            }
+            storage.endEditing()
 
-            if rangeChanged {
-                let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
+            if textView.selectedRange != savedSelection,
+               savedSelection.location + savedSelection.length <= textLength {
+                textView.selectedRange = savedSelection
+            }
+
+            if let safe = appliedRange, rangeChanged {
+                let fraction = min(1, max(0, CGFloat(safe.location) / CGFloat(max(textLength, 1))))
                 DispatchQueue.main.async {
                     onFraction?(fraction)
                 }
@@ -551,7 +576,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
         /// 词边界：字母、数字、词内撇号（' ’）与词内连字符（-）属于词内，其余空白/标点/符号均为边界
         private func isWordBoundary(_ char: UniChar) -> Bool {
             guard let scalar = UnicodeScalar(char) else { return true }
-            if scalar.properties.isAlphabetic || scalar.properties.isNumber { return false }
+            if scalar.properties.isAlphabetic || scalar.properties.numericType != nil { return false }
             if char == 39 || char == 8217 { return false } // ' ’
             if char == 45 { return false }                 // -
             if char == 8201 || char == 8211 { return false } // ‑ 不换行连字符 / – 连接号
