@@ -22,6 +22,9 @@ struct ReviewView: View {
 
     private var showPhonetic: Bool { userSettings.readingSettings.showPhonetic }
 
+    /// P2-03: 数字键 1–6 对应 SM-2 评分 0–5（无修饰键，iPad 外接键盘/Mac 可用）
+    private let qualityKeys: [KeyEquivalent] = ["1", "2", "3", "4", "5", "6"]
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
@@ -261,6 +264,8 @@ struct ReviewView: View {
                             .background(Color.blue.opacity(0.1))
                             .cornerRadius(12)
                     }
+                    // P2-03: 空格翻卡（经典闪卡模式）
+                    .keyboardShortcut(.space, modifiers: [])
                 }
             } else {
                 Text(L("review.completed"))
@@ -355,7 +360,7 @@ struct ReviewView: View {
                         .font(.headline)
 
                     HStack(spacing: 8) {
-                        ForEach([0, 1, 2, 3, 4, 5], id: \.self) { quality in
+                        ForEach(Array([0, 1, 2, 3, 4, 5].enumerated()), id: \.offset) { index, quality in
                             Button {
                                 viewModel.completeCurrentReview(quality: quality)
                                 showingAnswer = false
@@ -374,6 +379,8 @@ struct ReviewView: View {
                                 .cornerRadius(8)
                             }
                             .buttonStyle(.plain)
+                            // P2-03: 数字键 1–6 对应 SM-2 评分 0–5
+                            .keyboardShortcut(qualityKeys[index], modifiers: [])
                         }
                     }
                 }
@@ -409,6 +416,8 @@ struct ReviewView: View {
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
+                // P2-03: 右方向键跳过当前词
+                .keyboardShortcut(.rightArrow, modifiers: [])
             }
         }
     }

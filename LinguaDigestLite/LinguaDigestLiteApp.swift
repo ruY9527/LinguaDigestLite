@@ -52,17 +52,30 @@ struct MainTabView: View {
     @State private var navigationTarget: ArticleNavigationTarget?
     /// P0-04: RSS 源页点击源后共享的文章筛选（跨 Tab）
     @State private var selectedFeedFilterId: UUID?
+    /// P2-03: iPad / 大屏横屏用双栏，iPhone 保持原 sheet 阅读器
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            // 文章列表
-            ArticleListView(
-                viewModel: articleViewModel,
-                feedViewModel: feedViewModel,
-                selectedTab: $selectedTab,
-                navigationTarget: $navigationTarget,
-                selectedFeedFilterId: $selectedFeedFilterId
-            )
+            // 文章列表：P2-03 大屏双栏 / 小屏单栏
+            Group {
+                if horizontalSizeClass == .regular {
+                    IPadArticleSplitView(
+                        articleViewModel: articleViewModel,
+                        feedViewModel: feedViewModel,
+                        navigationTarget: $navigationTarget,
+                        selectedFeedFilterId: $selectedFeedFilterId
+                    )
+                } else {
+                    ArticleListView(
+                        viewModel: articleViewModel,
+                        feedViewModel: feedViewModel,
+                        selectedTab: $selectedTab,
+                        navigationTarget: $navigationTarget,
+                        selectedFeedFilterId: $selectedFeedFilterId
+                    )
+                }
+            }
                 .tabItem {
                     Label(L("tab.articles"), systemImage: "newspaper.fill")
                 }
@@ -126,13 +139,31 @@ struct MainTabView: View {
             vocabularyViewModel.reloadData()
             sentenceViewModel.reloadData()
         }
+        // P2-03: 冷启动写入一次 Widget 快照，保证小组件首次即有数据
+        .onAppear {
+            WidgetSnapshotService.shared.refresh()
+        }
     }
 
     /// P1-04: 解析 URL Scheme 导入链接，抓取网页文章并立即打开阅读器。
     /// 供 Share Extension / 浏览器「在 LinguaDigest 中打开」调用。
     private func handleIncomingURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "linguadigest",
-              url.host?.lowercased() == "import",
+        guard url.scheme?.lowercased() == "linguadigest" else { return }
+
+        // P2-03: Widget「今日复习卡」Deep Link —— linguadigest://review
+        if url.host?.lowercased() == "review" {
+            Task { @MainActor in
+                selectedTab = 2
+                vocabularyViewModel.reloadData()
+                if !vocabularyViewModel.todayReviewWords.isEmpty {
+                    vocabularyViewModel.startReview()
+                }
+            }
+            return
+        }
+
+        // P1-04: 网页文章导入 —— linguadigest://import?url=...
+        guard url.host?.lowercased() == "import",
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let target = components.queryItems?.first(where: { $0.name == "url" })?.value,
               !target.isEmpty else { return }

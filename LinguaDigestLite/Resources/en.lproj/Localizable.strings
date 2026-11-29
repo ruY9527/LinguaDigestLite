@@ -718,3 +718,6 @@
 "cloudSync.syncing" = "Syncing…";
 "cloudSync.error" = "Sync error";
 "cloudSync.footer" = "Requires an iCloud account on this device and the iCloud Capability enabled in Xcode. Changes are merged by last-modified time; offline features are unaffected.";
+
+/* P2-03: iPad split view / Widget */
+"ipad.selectArticle" = "Select an article on the left to start reading";

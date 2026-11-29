@@ -124,6 +124,8 @@ class VocabularyViewModel: ObservableObject {
     func reloadData() {
         loadCategories()
         loadVocabulary()
+        // P2-03: 生词数据变化后刷新 Widget 快照
+        WidgetSnapshotService.shared.refresh()
     }
     
     /// 根据筛选类型获取单词列表

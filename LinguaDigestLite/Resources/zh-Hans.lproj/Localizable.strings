@@ -718,3 +718,6 @@
 "cloudSync.syncing" = "正在同步…";
 "cloudSync.error" = "同步出错";
 "cloudSync.footer" = "需在当前设备登录 iCloud 并在 Xcode 中开启 iCloud Capability。同步按最后修改时间合并，不会改动本地未联网功能。";
+
+/* P2-03: iPad 双栏 / Widget */
+"ipad.selectArticle" = "从左侧选择一篇文章开始阅读";

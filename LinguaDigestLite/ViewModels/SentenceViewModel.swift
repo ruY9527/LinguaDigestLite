@@ -33,6 +33,8 @@ class SentenceViewModel: ObservableObject {
     func reloadData() {
         loadCategories()
         loadSentences()
+        // P2-03: 收藏句变化后刷新 Widget 金句快照
+        WidgetSnapshotService.shared.refresh()
     }
 
     func loadCategories() {
