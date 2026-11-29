@@ -126,6 +126,30 @@ CREATE INDEX IF NOT EXISTS idx_logs_feedId ON refresh_logs(feedId);
 CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON refresh_logs(timestamp);
 
 -- ============================================================
+-- Learning Statistics (P1-02)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS reading_sessions (
+    id TEXT PRIMARY KEY,                  -- UUID string
+    articleId TEXT,                       -- FK to articles.id (optional)
+    startedAt REAL NOT NULL,              -- Unix timestamp of session start
+    durationSeconds INTEGER NOT NULL DEFAULT 0,  -- Valid reading seconds
+    wordsRead INTEGER NOT NULL DEFAULT 0, -- Approximate words read
+    dateKey TEXT NOT NULL                 -- YYYY-MM-DD (local date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_reading_sessions_date ON reading_sessions(dateKey);
+
+CREATE TABLE IF NOT EXISTS review_logs (
+    id TEXT PRIMARY KEY,                  -- UUID string
+    vocabularyId TEXT,                    -- FK to vocabulary.id (optional)
+    quality INTEGER NOT NULL,             -- SM-2 quality 0-5
+    reviewedAt REAL NOT NULL,             -- Unix timestamp
+    dateKey TEXT NOT NULL                 -- YYYY-MM-DD (local date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_review_logs_date ON review_logs(dateKey);
+
+-- ============================================================
 -- Article Cleanup Queries (reference)
 -- ============================================================
 -- Delete read articles older than 30 days (except favorites):

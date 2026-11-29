@@ -81,6 +81,9 @@
 		P1RPBF /* ReviewModePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RPRF; };
 		P1RCBF /* ReviewModeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RCRF; };
 		P1RSBF /* SentenceReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1RSRF; };
+		P1STBF /* StudyStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1STFR; };
+		P1SSBF /* StudyStatsStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1SSFR; };
+		P1SVBF /* StudyStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1SVFR; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -162,6 +165,9 @@
 		P1RPRF /* ReviewModePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewModePickerView.swift; sourceTree = "<group>"; };
 		P1RCRF /* ReviewModeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewModeCards.swift; sourceTree = "<group>"; };
 		P1RSRF /* SentenceReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceReviewView.swift; sourceTree = "<group>"; };
+		P1STFR /* StudyStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyStats.swift; sourceTree = "<group>"; };
+		P1SSFR /* StudyStatsStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyStatsStorage.swift; sourceTree = "<group>"; };
+		P1SVFR /* StudyStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyStatsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -231,6 +237,7 @@
 				A2000022 /* RefreshLogEntry.swift */,
 				A2000025 /* SavedSentence.swift */,
 				P1RMRF /* ReviewMode.swift */,
+				P1STFR /* StudyStats.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -261,6 +268,7 @@
 				A2000049 /* VoicePickerView.swift */,
 				P0QSFR /* ReaderQuickSettingsSheet.swift */,
 				P1EXRF /* ExportLearningDataSheet.swift */,
+				P1SVFR /* StudyStatsView.swift */,
 				A5000012 /* Review */,
 				A5000010 /* Components */,
 				A5000011 /* DictionaryImport */,
@@ -338,6 +346,7 @@
 				P0ANAFR /* TextHighlightAnalyzer.swift */,
 				P0NPFR /* NowPlayingService.swift */,
 				P1LERF /* LearningExportService.swift */,
+				P1SSFR /* StudyStatsStorage.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -502,6 +511,9 @@
 				P1RPBF /* ReviewModePickerView.swift in Sources */,
 				P1RCBF /* ReviewModeCards.swift in Sources */,
 				P1RSBF /* SentenceReviewView.swift in Sources */,
+				P1STBF /* StudyStats.swift in Sources */,
+				P1SSBF /* StudyStatsStorage.swift in Sources */,
+				P1SVBF /* StudyStatsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

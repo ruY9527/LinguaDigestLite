@@ -1,0 +1,174 @@
+//
+//  StudyStatsStorage.swift
+//  LinguaDigestLite
+//
+//  P1-02: 学习统计数据采集与聚合
+//
+
+import Foundation
+
+/// P1-02: 学习统计存储服务
+final class StudyStatsStorage {
+    static let shared = StudyStatsStorage()
+    private let databaseManager = DatabaseManager.shared
+    private let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
+    private init() {}
+
+    private func dateKey(for date: Date) -> String {
+        dateFormatter.string(from: date)
+    }
+
+    // MARK: - 写入
+
+    /// 记录一次阅读会话（过滤 <5 秒误触，单次上限 2 小时）
+    @discardableResult
+    func recordReadingSession(articleId: UUID?, startedAt: Date, wordsRead: Int) -> Bool {
+        let elapsed = Date().timeIntervalSince(startedAt)
+        guard elapsed >= 5 else { return false }
+        let duration = min(Int(elapsed), 2 * 60 * 60)
+        do {
+            try databaseManager.db?.execute(
+                "INSERT INTO reading_sessions (id, articleId, startedAt, durationSeconds, wordsRead, dateKey) VALUES (?, ?, ?, ?, ?, ?)",
+                params: [
+                    UUID().uuidString,
+                    articleId?.uuidString ?? NSNull(),
+                    startedAt.timeIntervalSince1970,
+                    duration,
+                    wordsRead,
+                    dateKey(for: startedAt)
+                ]
+            )
+            return true
+        } catch {
+            print("❌ StudyStatsStorage.recordReadingSession failed: \(error)")
+            return false
+        }
+    }
+
+    /// 记录一次复习评分
+    @discardableResult
+    func recordReview(vocabularyId: UUID?, quality: Int, at date: Date = Date()) -> Bool {
+        do {
+            try databaseManager.db?.execute(
+                "INSERT INTO review_logs (id, vocabularyId, quality, reviewedAt, dateKey) VALUES (?, ?, ?, ?, ?)",
+                params: [
+                    UUID().uuidString,
+                    vocabularyId?.uuidString ?? NSNull(),
+                    quality,
+                    date.timeIntervalSince1970,
+                    dateKey(for: date)
+                ]
+            )
+            return true
+        } catch {
+            print("❌ StudyStatsStorage.recordReview failed: \(error)")
+            return false
+        }
+    }
+
+    // MARK: - 聚合
+
+    /// 读取近 N 天每日统计（含零值天，按日期升序）
+    func dailyStats(lastDays days: Int) -> [DayStudyStats] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var result: [DayStudyStats] = []
+        guard let db = databaseManager.db else { return [] }
+
+        let readingRows = (try? db.query(
+            "SELECT dateKey, SUM(durationSeconds) AS secs, SUM(wordsRead) AS words FROM reading_sessions GROUP BY dateKey"
+        )) ?? []
+        let reviewRows = (try? db.query(
+            "SELECT dateKey, COUNT(*) AS cnt FROM review_logs GROUP BY dateKey"
+        )) ?? []
+
+        var readingMap: [String: (secs: Int, words: Int)] = [:]
+        for row in readingRows {
+            guard let key = row["dateKey"] as? String else { continue }
+            let secs = (row["secs"] as? Int64).map(Int.init) ?? 0
+            let words = (row["words"] as? Int64).map(Int.init) ?? 0
+            readingMap[key] = (secs, words)
+        }
+        var reviewMap: [String: Int] = [:]
+        for row in reviewRows {
+            guard let key = row["dateKey"] as? String else { continue }
+            reviewMap[key] = (row["cnt"] as? Int64).map(Int.init) ?? 0
+        }
+
+        for offset in stride(from: days - 1, through: 0, by: -1) {
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+            let key = dateKey(for: date)
+            let r = readingMap[key]
+            result.append(DayStudyStats(
+                dateKey: key,
+                readingSeconds: r?.secs ?? 0,
+                wordsRead: r?.words ?? 0,
+                reviewCount: reviewMap[key] ?? 0
+            ))
+        }
+        return result
+    }
+
+    /// 计算当前连续学习天数（今天或昨天有活动起向前累计）
+    func currentStreak() -> Int {
+        let all = dailyStats(lastDays: 400)
+        let todayKey = dateKey(for: Date())
+        var index = all.count - 1
+        // 今天没活动则从昨天开始算
+        if index >= 0, all[index].dateKey == todayKey,
+           all[index].readingSeconds == 0, all[index].reviewCount == 0 {
+            index -= 1
+        }
+        var streak = 0
+        while index >= 0 {
+            let d = all[index]
+            if d.readingSeconds > 0 || d.reviewCount > 0 {
+                streak += 1
+                index -= 1
+            } else {
+                break
+            }
+        }
+        return streak
+    }
+
+    /// 汇总统计（阅读总量、复习总量、词汇掌握度分布）
+    func aggregateStats(vocabulary: [Vocabulary]) -> StudyStats {
+        let daily = dailyStats(lastDays: 60)
+        let totalSecs = daily.reduce(0) { $0 + $1.readingSeconds }
+        let totalWords = daily.reduce(0) { $0 + $1.wordsRead }
+        let totalReviews = daily.reduce(0) { $0 + $1.reviewCount }
+
+        var articles = 0
+        if let rows = try? databaseManager.db?.query("SELECT COUNT(DISTINCT articleId) AS cnt FROM reading_sessions WHERE articleId IS NOT NULL"),
+           let cnt = rows.first?["cnt"] as? Int64 {
+            articles = Int(cnt)
+        }
+
+        var unlearned = 0, learning = 0, familiar = 0, mastered = 0
+        for word in vocabulary {
+            switch word.masteredLevel {
+            case 0: unlearned += 1
+            case 1...3: learning += 1
+            case 4: familiar += 1
+            default: mastered += 1
+            }
+        }
+
+        return StudyStats(
+            currentStreak: currentStreak(),
+            totalReadingSeconds: totalSecs,
+            totalArticlesRead: articles,
+            totalWordsRead: totalWords,
+            totalReviews: totalReviews,
+            mastery: MasteryDistribution(unlearned: unlearned, learning: learning, familiar: familiar, mastered: mastered),
+            dailyStats: daily
+        )
+    }
+}

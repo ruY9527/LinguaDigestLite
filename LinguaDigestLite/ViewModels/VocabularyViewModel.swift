@@ -395,6 +395,8 @@ class VocabularyViewModel: ObservableObject {
         var updatedWord = word
         updatedWord.updateReview(quality: quality)
         databaseManager.updateVocabulary(updatedWord)
+        // P1-02: 记录一条复习日志用于统计看板
+        StudyStatsStorage.shared.recordReview(vocabularyId: word.id, quality: quality)
 
         // 同步会话快照中的同一词条，保证连续评分使用最新状态。
         if reviewSessionIndex < reviewSessionWords.count {

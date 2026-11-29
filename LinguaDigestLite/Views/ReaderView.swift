@@ -38,6 +38,8 @@ struct ReaderView: View {
     /// P0-04: 原文定位高亮文本（2.5 秒后渐隐）
     @State private var targetHighlightText: String? = nil
     @State private var highlightFadeTask: Task<Void, Never>?
+    /// P1-02: 阅读会话起始时间（用于统计有效阅读时长）
+    @State private var readingSessionStart: Date? = nil
 
     init(article: Article, navigationTarget: ArticleNavigationTarget? = nil) {
         self.article = article
@@ -169,6 +171,8 @@ struct ReaderView: View {
             }
             .onAppear {
                 viewModel.markAsRead()
+                // P1-02: 记录阅读会话起点
+                readingSessionStart = Date()
             }
             .onDisappear {
                 viewModel.stopSpeaking()
@@ -177,6 +181,12 @@ struct ReaderView: View {
                 saveCurrentProgress()
                 // P0-04: 取消目标句渐隐任务
                 highlightFadeTask?.cancel()
+                // P1-02: 落库有效阅读会话
+                recordReadingSessionIfNeeded()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                // P1-02: 切后台时结束当前会话，避免虚增时长
+                recordReadingSessionIfNeeded()
             }
             .sheet(isPresented: $viewModel.showingSystemDictionarySheet, onDismiss: {
                 viewModel.closeWordDefinition()
@@ -972,6 +982,18 @@ struct ReaderView: View {
         let progress = min(1.0, max(0.0, rawProgress))
         lastSavedProgress = progress
         viewModel.updateReadingProgress(progress)
+    }
+
+    /// P1-02: 结束并落库阅读会话（幂等，切后台与 onDisappear 均调用）
+    private func recordReadingSessionIfNeeded() {
+        guard let start = readingSessionStart else { return }
+        readingSessionStart = nil
+        let words = viewModel.content.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
+        StudyStatsStorage.shared.recordReadingSession(
+            articleId: article.id,
+            startedAt: start,
+            wordsRead: words
+        )
     }
 
     /// 内容加载完成后恢复上次阅读位置（仅一次，进度在 5%~98% 之间）

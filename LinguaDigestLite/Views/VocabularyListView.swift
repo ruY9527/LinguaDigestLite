@@ -31,6 +31,8 @@ struct VocabularyListView: View {
     @State private var showingExportSheet: Bool = false
     /// P1-01: 收藏句复习会话
     @State private var showingSentenceReview: Bool = false
+    /// P1-02: 学习统计看板
+    @State private var showingStudyStats: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -122,6 +124,13 @@ struct VocabularyListView: View {
                         } label: {
                             Image(systemName: "square.and.arrow.up")
                         }
+
+                        // P1-02: 学习统计看板入口
+                        Button {
+                            showingStudyStats = true
+                        } label: {
+                            Image(systemName: "chart.bar.xaxis")
+                        }
                     }
                 }
             }
@@ -151,6 +160,10 @@ struct VocabularyListView: View {
                     onSpeak: { viewModel.speakWord($0) },
                     onExit: { showingSentenceReview = false }
                 )
+            }
+            // P1-02: 学习统计看板
+            .sheet(isPresented: $showingStudyStats) {
+                StudyStatsView()
             }
             .sheet(isPresented: $showingAddCategory, onDismiss: {
                 viewModel.loadCategories()

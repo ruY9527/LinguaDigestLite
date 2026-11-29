@@ -180,6 +180,36 @@ class DatabaseManager {
         try db?.execute("""
             CREATE INDEX IF NOT EXISTS idx_sentences_createdAt ON saved_sentences(createdAt)
         """)
+
+        // P1-02: 学习统计数据表（幂等，兼容存量库）
+        try db?.execute("""
+            CREATE TABLE IF NOT EXISTS reading_sessions (
+                id TEXT PRIMARY KEY,
+                articleId TEXT,
+                startedAt REAL NOT NULL,
+                durationSeconds INTEGER NOT NULL DEFAULT 0,
+                wordsRead INTEGER NOT NULL DEFAULT 0,
+                dateKey TEXT NOT NULL
+            )
+        """)
+
+        try db?.execute("""
+            CREATE INDEX IF NOT EXISTS idx_reading_sessions_date ON reading_sessions(dateKey)
+        """)
+
+        try db?.execute("""
+            CREATE TABLE IF NOT EXISTS review_logs (
+                id TEXT PRIMARY KEY,
+                vocabularyId TEXT,
+                quality INTEGER NOT NULL,
+                reviewedAt REAL NOT NULL,
+                dateKey TEXT NOT NULL
+            )
+        """)
+
+        try db?.execute("""
+            CREATE INDEX IF NOT EXISTS idx_review_logs_date ON review_logs(dateKey)
+        """)
     }
 
     func ensureVocabularyCategoryIdsColumn() {
