@@ -84,6 +84,11 @@
 		P1STBF /* StudyStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1STFR; };
 		P1SSBF /* StudyStatsStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1SSFR; };
 		P1SVBF /* StudyStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1SVFR; };
+		P1AICF /* AISettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1AIFR; };
+		P1KCBF /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1KCFR; };
+		P1ASBF /* AIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1ASFR; };
+		P1ANBF /* AIAnalysisSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1ANFR; };
+		P1AIBF /* AISettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1AIFR2; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -168,6 +173,11 @@
 		P1STFR /* StudyStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyStats.swift; sourceTree = "<group>"; };
 		P1SSFR /* StudyStatsStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyStatsStorage.swift; sourceTree = "<group>"; };
 		P1SVFR /* StudyStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyStatsView.swift; sourceTree = "<group>"; };
+		P1AIFR /* AISettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettings.swift; sourceTree = "<group>"; };
+		P1KCFR /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
+		P1ASFR /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
+		P1ANFR /* AIAnalysisSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAnalysisSheet.swift; sourceTree = "<group>"; };
+		P1AIFR2 /* AISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -238,6 +248,7 @@
 				A2000025 /* SavedSentence.swift */,
 				P1RMRF /* ReviewMode.swift */,
 				P1STFR /* StudyStats.swift */,
+				P1AIFR /* AISettings.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -269,6 +280,8 @@
 				P0QSFR /* ReaderQuickSettingsSheet.swift */,
 				P1EXRF /* ExportLearningDataSheet.swift */,
 				P1SVFR /* StudyStatsView.swift */,
+				P1ANFR /* AIAnalysisSheet.swift */,
+				P1AIFR2 /* AISettingsView.swift */,
 				A5000012 /* Review */,
 				A5000010 /* Components */,
 				A5000011 /* DictionaryImport */,
@@ -347,6 +360,8 @@
 				P0NPFR /* NowPlayingService.swift */,
 				P1LERF /* LearningExportService.swift */,
 				P1SSFR /* StudyStatsStorage.swift */,
+				P1KCFR /* KeychainHelper.swift */,
+				P1ASFR /* AIService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -514,6 +529,11 @@
 				P1STBF /* StudyStats.swift in Sources */,
 				P1SSBF /* StudyStatsStorage.swift in Sources */,
 				P1SVBF /* StudyStatsView.swift in Sources */,
+				P1AICF /* AISettings.swift in Sources */,
+				P1KCBF /* KeychainHelper.swift in Sources */,
+				P1ASBF /* AIService.swift in Sources */,
+				P1ANBF /* AIAnalysisSheet.swift in Sources */,
+				P1AIBF /* AISettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

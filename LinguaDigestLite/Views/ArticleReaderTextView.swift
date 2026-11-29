@@ -35,6 +35,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
     let onSaveSentence: (String, NSRange, Int) -> Void
     /// P0-03: 长按句子菜单「从此处朗读」：句子在拼接文本中的 UTF-16 range
     let onSpeakFromSentence: (NSRange) -> Void
+    /// P1-03: 长按句子菜单「AI 语法解析」：句子文本与该句在拼接文本中的 UTF-16 range
+    let onAnalyzeSentence: (String, NSRange) -> Void
     /// P0-03: 当前朗读句在正文中的相对位置（0...1），供外层 ScrollView 自动滚动
     let onSpeakingSentenceFraction: (CGFloat) -> Void
 
@@ -119,7 +121,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
             onCloseWordDefinition: onCloseWordDefinition,
             onTranslate: onTranslateSelection,
             onSave: onSaveSentence,
-            onSpeakFromSentence: onSpeakFromSentence
+            onSpeakFromSentence: onSpeakFromSentence,
+            onAnalyzeSentence: onAnalyzeSentence
         )
         coordinator.bindCallbacks(to: textView)
     }
@@ -285,6 +288,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
         private var onTranslate: ((String, NSRange) -> Void)?
         private var onSave: ((String, NSRange, Int) -> Void)?
         private var onSpeakFromSentence: ((NSRange) -> Void)?
+        private var onAnalyzeSentence: ((String, NSRange) -> Void)?
         /// P0-03: 当前朗读句高亮的稳定属性标记
         private var speakingHighlightRange: NSRange?
         /// P0-04: 收藏句跳转原文临时高亮的稳定属性标记
@@ -296,7 +300,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
             onCloseWordDefinition: @escaping () -> Void,
             onTranslate: @escaping (String, NSRange) -> Void,
             onSave: @escaping (String, NSRange, Int) -> Void,
-            onSpeakFromSentence: @escaping (NSRange) -> Void
+            onSpeakFromSentence: @escaping (NSRange) -> Void,
+            onAnalyzeSentence: @escaping (String, NSRange) -> Void
         ) {
             self.currentContent = content
             self.onWordDoubleTap = onWordDoubleTap
@@ -304,6 +309,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
             self.onTranslate = onTranslate
             self.onSave = onSave
             self.onSpeakFromSentence = onSpeakFromSentence
+            self.onAnalyzeSentence = onAnalyzeSentence
         }
 
         func bindCallbacks(to textView: ReaderTextView) {
@@ -318,6 +324,9 @@ struct ArticleReaderTextView: UIViewRepresentable {
             }
             textView.onSpeakFromSentence = { [weak self] range in
                 self?.onSpeakFromSentence?(range)
+            }
+            textView.onAnalyzeSentence = { [weak self] text, range in
+                self?.onAnalyzeSentence?(text, range)
             }
         }
 

@@ -20,6 +20,8 @@ struct SentenceSaveSheet: View {
     @State private var translationRequestID = 0
     @State private var isTranslating = false
     @State private var showingWebTranslationHint = false
+    // P1-03: AI 语法解析（结果回填批注）
+    @State private var aiAnalysisKind: AIAnalysisKind?
 
     var body: some View {
         NavigationStack {
@@ -72,9 +74,22 @@ struct SentenceSaveSheet: View {
 
                         // 备注
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(L("sentence.notes"))
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
+                            HStack {
+                                Text(L("sentence.notes"))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                                // P1-03: AI 语法解析结果填入批注（需已配置 API Key）
+                                if AISettingsStore.shared.isConfigured {
+                                    Button {
+                                        aiAnalysisKind = .grammar(sentence: viewModel.pendingSentence, context: nil)
+                                    } label: {
+                                        Label(L("ai.action.toNotes"), systemImage: "sparkles")
+                                            .font(.caption)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
                             TextField(L("sentence.notesPlaceholder"), text: $editableNotes, axis: .vertical)
                                 .lineLimit(1...3)
                                 .padding(10)
@@ -170,6 +185,12 @@ struct SentenceSaveSheet: View {
             }
             // P0-04: iOS 17.4+ 原生翻译结果回填译文框（零尺寸桥接视图承载 translationTask）
             .overlay { nativeTranslationBridge }
+            // P1-03: AI 语法解析结果回填批注
+            .sheet(item: $aiAnalysisKind) { kind in
+                AIAnalysisSheet(kind: kind, onCopyToNotes: { text in
+                    editableNotes = text
+                })
+            }
             .alert(L("hint.webTranslationTitle"), isPresented: $showingWebTranslationHint) {
                 Button(L("action.openWebTranslation")) {
                     TranslationService.shared.openGoogleTranslate(text: viewModel.pendingSentence)

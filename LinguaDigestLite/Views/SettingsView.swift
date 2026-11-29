@@ -28,6 +28,8 @@ struct SettingsView: View {
     @State private var showingClearConfirmation: Bool = false
     // P2-01: 重置所有设置二次确认
     @State private var showingResetConfirmation: Bool = false
+    // P1-03: AI 设置面板
+    @State private var showingAISettings: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -47,10 +49,16 @@ struct SettingsView: View {
                 // 词典导入设置
                 dictionaryImportSection
 
+                // P1-03: BYOK AI 深度精读助手
+                aiSettingsSection
+
                 // 关于
                 aboutSection
             }
             .navigationTitle(L("nav.settings"))
+            .sheet(isPresented: $showingAISettings) {
+                AISettingsView()
+            }
             .sheet(isPresented: $showingDictionaryImport) {
                 DictionaryImportSheet(
                     importMode: selectedImportMode,
@@ -450,6 +458,40 @@ struct SettingsView: View {
         if let fileURL = DictionaryImportService.shared.generateSampleDictionary(format: format) {
             // P1-08: 用最顶层控制器弹出，避免 Sheet 遮挡；iPad 自动配置 Popover
             UIApplication.shared.presentShareSheet([fileURL])
+        }
+    }
+
+    /// P1-03: BYOK AI 设置入口
+    private var aiSettingsSection: some View {
+        Section {
+            Button {
+                showingAISettings = true
+            } label: {
+                HStack {
+                    Image(systemName: "sparkles")
+                        .foregroundColor(.purple)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("ai.title"))
+                            .foregroundColor(.primary)
+                        Text(L("ai.subtitle"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if AISettingsStore.shared.isConfigured {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+        } footer: {
+            Text(L("ai.privacy.hint"))
+                .font(.caption)
         }
     }
 

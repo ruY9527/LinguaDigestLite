@@ -40,6 +40,12 @@ struct ReaderView: View {
     @State private var highlightFadeTask: Task<Void, Never>?
     /// P1-02: 阅读会话起始时间（用于统计有效阅读时长）
     @State private var readingSessionStart: Date? = nil
+    /// P1-03: AI 分析面板
+    @State private var aiAnalysisKind: AIAnalysisKind? = nil
+    @State private var showingAISettings = false
+
+    /// P1-03: 是否配置了 AI Key
+    private var aiConfigured: Bool { AISettingsStore.shared.isConfigured }
 
     init(article: Article, navigationTarget: ArticleNavigationTarget? = nil) {
         self.article = article
@@ -147,6 +153,17 @@ struct ReaderView: View {
 
                     // 更多选项
                     Menu {
+                        // P1-03: AI 全文摘要入口
+                        Button {
+                            if aiConfigured {
+                                aiAnalysisKind = .summary(title: article.title, content: viewModel.content)
+                            } else {
+                                showingAISettings = true
+                            }
+                        } label: {
+                            Label(L("ai.menu.summary"), systemImage: "sparkles")
+                        }
+
                         Button {
                             shareArticle()
                         } label: {
@@ -215,6 +232,14 @@ struct ReaderView: View {
             // P0-02: Aa 快捷设置半屏面板
             .sheet(isPresented: $showingQuickSettings) {
                 ReaderQuickSettingsSheet()
+            }
+            // P1-03: AI 分析结果
+            .sheet(item: $aiAnalysisKind) { kind in
+                AIAnalysisSheet(kind: kind)
+            }
+            // P1-03: AI 设置引导
+            .sheet(isPresented: $showingAISettings) {
+                AISettingsView()
             }
         }
     }
@@ -433,6 +458,13 @@ struct ReaderView: View {
                 let index = viewModel.sentenceIndex(for: range.location)
                 viewModel.speakFromSentence(index)
             },
+            onAnalyzeSentence: { text, _ in
+                if aiConfigured {
+                    aiAnalysisKind = .grammar(sentence: text, context: nil)
+                } else {
+                    showingAISettings = true
+                }
+            },
             onSpeakingSentenceFraction: { fraction in
                 handleSpeakingScroll(fraction: fraction)
             }
@@ -641,6 +673,22 @@ struct ReaderView: View {
             }
 
             Spacer()
+
+            // P1-03: AI 语境精讲
+            Button {
+                if aiConfigured {
+                    aiAnalysisKind = .word(
+                        word: word,
+                        sentence: viewModel.selectedWordContext ?? ""
+                    )
+                } else {
+                    showingAISettings = true
+                }
+            } label: {
+                Image(systemName: "sparkles")
+                    .font(.title2)
+                    .foregroundColor(.purple)
+            }
 
             Button {
                 viewModel.speakWord(word)

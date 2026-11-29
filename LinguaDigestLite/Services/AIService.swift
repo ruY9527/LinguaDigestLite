@@ -1,0 +1,255 @@
+//
+//  AIService.swift
+//  LinguaDigestLite
+//
+//  P1-03: BYOK AI 流式服务层（URLSession.bytes SSE）
+//
+
+import Foundation
+
+/// P1-03: AI 请求错误
+enum AIError: LocalizedError {
+    case noAPIKey
+    case http(Int)
+    case network(String)
+    case parse
+
+    var errorDescription: String? {
+        switch self {
+        case .noAPIKey: return L("ai.error.noKey")
+        case .http(401), .http(403): return L("ai.error.401")
+        case .http(429): return L("ai.error.429")
+        case .http(let code): return String(format: L("ai.error.http"), code)
+        case .network(let msg): return String(format: L("ai.error.network"), msg)
+        case .parse: return L("ai.error.parse")
+        }
+    }
+}
+
+/// P1-03: 流式 AI 服务（主线程发布流式文本）
+@MainActor
+final class AIService: ObservableObject {
+    static let shared = AIService()
+
+    @Published var streamedText: String = ""
+    @Published var isStreaming: Bool = false
+    @Published var errorMessage: String?
+
+    private var generation: UInt64 = 0
+    private lazy var session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 60
+        cfg.timeoutIntervalForResource = 120
+        return URLSession(configuration: cfg)
+    }()
+
+    private init() {}
+
+    func cancel() {
+        generation &+= 1
+        isStreaming = false
+    }
+
+    // MARK: - 测试连接
+
+    func testConnection() async -> Bool {
+        let settings = AISettingsStore.shared.settings
+        let key = KeychainHelper.shared.read(forKey: "ai.api.key")
+        guard !key.isEmpty else {
+            errorMessage = AIError.noAPIKey.errorDescription
+            return false
+        }
+        do {
+            let request = try makeTestRequest(settings: settings, key: key)
+            let (_, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200 { return true }
+            throw AIError.http(code)
+        } catch let e as AIError {
+            errorMessage = e.errorDescription
+            return false
+        } catch {
+            errorMessage = AIError.network(error.localizedDescription).errorDescription
+            return false
+        }
+    }
+
+    // MARK: - 三大能力
+
+    func analyzeGrammar(sentence: String, context: String?) async -> String? {
+        let prompt = AISettingsStore.shared.settings.grammarPrompt
+        var user = "Sentence: \(sentence)"
+        if let ctx = context, !ctx.isEmpty { user += "\nContext: \(ctx)" }
+        return await stream(prompt: prompt, userContent: user)
+    }
+
+    func explainWordInContext(word: String, sentence: String) async -> String? {
+        let prompt = AISettingsStore.shared.settings.wordPrompt
+        let user = "Word: \(word)\nSentence: \(sentence)"
+        return await stream(prompt: prompt, userContent: user)
+    }
+
+    func summarizeArticle(title: String, content: String) async -> String? {
+        let prompt = AISettingsStore.shared.settings.summaryPrompt
+        let truncated = String(content.prefix(12000))
+        let user = "Title: \(title)\n\nArticle:\n\(truncated)"
+        return await stream(prompt: prompt, userContent: user)
+    }
+
+    // MARK: - 流式核心
+
+    private func stream(prompt: String, userContent: String) async -> String? {
+        let settings = AISettingsStore.shared.settings
+        let key = KeychainHelper.shared.read(forKey: "ai.api.key")
+        guard !key.isEmpty else {
+            errorMessage = AIError.noAPIKey.errorDescription
+            return nil
+        }
+
+        cancel()
+        let myGen = generation
+        streamedText = ""
+        errorMessage = nil
+        isStreaming = true
+        defer { if generation == myGen { isStreaming = false } }
+
+        do {
+            if settings.provider == .deepl {
+                // DeepL 无标准 SSE，走非流式翻译
+                let text = try await deeplTranslate(text: userContent, settings: settings, key: key)
+                if generation == myGen { streamedText = text }
+                return text
+            }
+            let request = try makeStreamRequest(settings: settings, key: key, system: prompt, user: userContent)
+            let (bytes, response) = try await session.bytes(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code < 200 || code >= 300 {
+                //  drains 错误体以便诊断，但直接抛状态码
+                throw AIError.http(code)
+            }
+
+            var accumulated = ""
+            for try await line in bytes.lines {
+                if generation != myGen { return nil }
+                guard line.hasPrefix("data:") else { continue }
+                let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                if payload == "[DONE]" { break }
+                guard let data = payload.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                let piece = extractDelta(json, provider: settings.provider)
+                if !piece.isEmpty {
+                    accumulated += piece
+                    streamedText = accumulated
+                }
+            }
+            return accumulated
+        } catch let e as AIError {
+            if generation == myGen { errorMessage = e.errorDescription }
+            return nil
+        } catch {
+            if generation == myGen { errorMessage = AIError.network(error.localizedDescription).errorDescription }
+            return nil
+        }
+    }
+
+    // MARK: - 请求构造
+
+    private func makeStreamRequest(settings: AISettings, key: String, system: String, user: String) throws -> URLRequest {
+        guard let url = URL(string: settings.baseURL) else { throw AIError.parse }
+        switch settings.provider {
+        case .openAICompatible:
+            let endpoint = url.appendingPathComponent("chat/completions")
+            var req = URLRequest(url: endpoint)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "model": settings.model,
+                "stream": true,
+                "messages": [
+                    ["role": "system", "content": system],
+                    ["role": "user", "content": user]
+                ]
+            ]
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            return req
+        case .anthropic:
+            let endpoint = url.appendingPathComponent("messages")
+            var req = URLRequest(url: endpoint)
+            req.httpMethod = "POST"
+            req.setValue(key, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "model": settings.model,
+                "stream": true,
+                "max_tokens": 2048,
+                "system": system,
+                "messages": [["role": "user", "content": user]]
+            ]
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            return req
+        case .deepl:
+            throw AIError.parse // DeepL 走非流式分支
+        }
+    }
+
+    private func makeTestRequest(settings: AISettings, key: String) throws -> URLRequest {
+        guard let url = URL(string: settings.baseURL) else { throw AIError.parse }
+        switch settings.provider {
+        case .openAICompatible, .anthropic:
+            var req = URLRequest(url: url.appendingPathComponent("models"))
+            req.httpMethod = "GET"
+            if settings.provider == .openAICompatible {
+                req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            } else {
+                req.setValue(key, forHTTPHeaderField: "x-api-key")
+                req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            }
+            return req
+        case .deepl:
+            return try makeDeeplRequest(text: "Hello", settings: settings, key: key)
+        }
+    }
+
+    private func makeDeeplRequest(text: String, settings: AISettings, key: String) throws -> URLRequest {
+        guard let url = URL(string: settings.baseURL) else { throw AIError.parse }
+        var req = URLRequest(url: url.appendingPathComponent("translate"))
+        req.httpMethod = "POST"
+        req.setValue("DeepL-Auth-Key \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["text": [text], "source_lang": "EN", "target_lang": "ZH"]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return req
+    }
+
+    private func deeplTranslate(text: String, settings: AISettings, key: String) async throws -> String {
+        let req = try makeDeeplRequest(text: text, settings: settings, key: key)
+        let (data, response) = try await session.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code < 200 || code >= 300 { throw AIError.http(code) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["translations"] as? [[String: Any]],
+              let first = items.first,
+              let translated = first["text"] as? String else { throw AIError.parse }
+        return translated
+    }
+
+    // MARK: - SSE 增量解析
+
+    private func extractDelta(_ json: [String: Any], provider: AIProvider) -> String {
+        if provider == .anthropic {
+            if let delta = json["delta"] as? [String: Any] {
+                return (delta["text"] as? String) ?? ""
+            }
+            return ""
+        }
+        // OpenAI 兼容
+        if let choices = json["choices"] as? [[String: Any]],
+           let first = choices.first,
+           let delta = first["delta"] as? [String: Any] {
+            return (delta["content"] as? String) ?? ""
+        }
+        return ""
+    }
+}
