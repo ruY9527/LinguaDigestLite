@@ -42,7 +42,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
     /// P0-03: 当前朗读句在正文中的相对位置（0...1），供外层 ScrollView 自动滚动
     let onSpeakingSentenceFraction: (CGFloat) -> Void
 
-    func makeUIView(context: Context) -> UITextView {
+    func makeUIView(context: Context) -> ReaderTextView {
         let textView = ReaderTextView()
         textView.isEditable = false
         textView.isScrollEnabled = false
@@ -79,7 +79,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
         return textView
     }
 
-    func updateUIView(_ textView: UITextView, context: Context) {
+    func updateUIView(_ textView: ReaderTextView, context: Context) {
         textView.backgroundColor = backgroundColor
 
         // 始终同步最新闭包与正文，避免异步加载后闭包里捕获旧 content
@@ -130,7 +130,7 @@ struct ArticleReaderTextView: UIViewRepresentable {
         coordinator.bindCallbacks(to: textView)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ReaderTextView, context: Context) -> CGSize? {
         let targetWidth = proposal.width ?? UIScreen.main.bounds.width - 36
         let fittingSize = uiView.sizeThatFits(CGSize(width: targetWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: targetWidth, height: fittingSize.height)

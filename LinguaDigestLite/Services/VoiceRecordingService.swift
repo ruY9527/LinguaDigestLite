@@ -56,6 +56,10 @@ final class VoiceRecordingService: ObservableObject {
                 errorMessage = L("shadow.permissionDenied")
             }
             return granted
+        @unknown default:
+            permissionGranted = false
+            errorMessage = L("shadow.permissionDenied")
+            return false
         }
     }
 
@@ -107,7 +111,7 @@ final class VoiceRecordingService: ObservableObject {
         ]
         do {
             let rec = try AVAudioRecorder(url: fileURL, settings: settings)
-            rec.meteringEnabled = true
+            rec.isMeteringEnabled = true
             rec.delegate = recorderDelegate
             let ok = rec.record()
             if !ok {

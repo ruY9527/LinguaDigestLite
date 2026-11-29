@@ -109,6 +109,12 @@ jobs:
           path: build/LinguaDigestLite-unsigned.ipa
           retention-days: 7
 
+      - name: Print compiler error summary on failure
+        if: failure()
+        run: |
+          echo "=== Compiler Errors ==="
+          grep -n ": error:" build/*.log || true
+
       - name: Upload build logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
