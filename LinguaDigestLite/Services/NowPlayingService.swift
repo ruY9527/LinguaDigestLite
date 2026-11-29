@@ -37,7 +37,7 @@ final class NowPlayingService {
     func update(title: String, sourceName: String?, sentenceIndex: Int, total: Int) {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyMediaType: MPMediaType.audio.rawValue,
+            MPMediaItemPropertyMediaType: MPMediaType.anyAudio.rawValue,
             MPNowPlayingInfoPropertyPlaybackRate: 1.0
         ]
         if let sourceName, !sourceName.isEmpty {
