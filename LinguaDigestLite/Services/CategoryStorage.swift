@@ -21,6 +21,7 @@ extension DatabaseManager {
         return rows.compactMap(categoryFromRow)
     }
 
+    @discardableResult
     func addCategory(_ category: VocabularyCategory) -> VocabularyCategory {
         var cat = category
         let count = fetchAllCategories().count
@@ -35,7 +36,7 @@ extension DatabaseManager {
 
     func deleteCategory(_ category: VocabularyCategory) {
         if category.isDefault { return }
-        try? db?.execute("DELETE FROM categories WHERE id = ?", params: [category.id.uuidString])
+        _ = try? db?.execute("DELETE FROM categories WHERE id = ?", params: [category.id.uuidString])
         for var vocabulary in fetchAllVocabulary() where vocabulary.belongs(to: category.id) {
             vocabulary.categoryIds.removeAll { $0 == category.id }
             vocabulary.categoryId = vocabulary.categoryIds.first

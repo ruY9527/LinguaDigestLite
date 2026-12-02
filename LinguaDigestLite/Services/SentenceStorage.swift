@@ -57,7 +57,7 @@ extension DatabaseManager {
     }
 
     func deleteSentence(_ sentence: SavedSentence) {
-        try? db?.execute("DELETE FROM saved_sentences WHERE id = ?", params: [sentence.id.uuidString])
+        _ = try? db?.execute("DELETE FROM saved_sentences WHERE id = ?", params: [sentence.id.uuidString])
         notifySentenceDidChange()
     }
 

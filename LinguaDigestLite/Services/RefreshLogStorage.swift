@@ -18,7 +18,7 @@ extension DatabaseManager {
     func addRefreshLog(_ log: RefreshLogEntry) {
         try? insertRefreshLog(log)
         // Trim old logs (keep last 300)
-        try? db?.execute("""
+        _ = try? db?.execute("""
             DELETE FROM refresh_logs WHERE id NOT IN (
                 SELECT id FROM refresh_logs ORDER BY timestamp DESC LIMIT 300
             )
@@ -47,11 +47,11 @@ extension DatabaseManager {
     }
 
     func clearAllRefreshLogs() {
-        try? db?.execute("DELETE FROM refresh_logs")
+        _ = try? db?.execute("DELETE FROM refresh_logs")
     }
 
     func clearRefreshLogs(for feedId: UUID) {
-        try? db?.execute("DELETE FROM refresh_logs WHERE feedId = ?", params: [feedId.uuidString])
+        _ = try? db?.execute("DELETE FROM refresh_logs WHERE feedId = ?", params: [feedId.uuidString])
     }
 
     private func refreshLogFromRow(_ row: [String: Any]) -> RefreshLogEntry? {

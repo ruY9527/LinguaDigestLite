@@ -43,7 +43,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
@@ -103,7 +103,7 @@ jobs:
 
       - name: Upload unsigned IPA artifact
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_unsigned_ipa }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: LinguaDigestLite-unsigned-ipa
           path: build/LinguaDigestLite-unsigned.ipa
@@ -115,9 +115,19 @@ jobs:
           echo "=== Compiler Errors ==="
           grep -n ": error:" build/*.log || true
 
+      - name: Print compiler warning summary
+        if: always()
+        run: |
+          echo "=== Compiler Warnings ==="
+          if compgen -G "build/*.log" > /dev/null; then
+            grep -n ": warning:" build/*.log || echo "No compiler warnings."
+          else
+            echo "No build logs found."
+          fi
+
       - name: Upload build logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xcodebuild-logs
           path: build/*.log

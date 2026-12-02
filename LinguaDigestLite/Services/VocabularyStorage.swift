@@ -68,6 +68,7 @@ extension DatabaseManager {
         return rows.compactMap(vocabularyFromRow).first
     }
 
+    @discardableResult
     func addVocabulary(_ vocabulary: Vocabulary) -> Vocabulary {
         if let existing = searchVocabulary(vocabulary.word) {
             var updated = existing
@@ -131,7 +132,7 @@ extension DatabaseManager {
     }
 
     func deleteVocabulary(_ vocabulary: Vocabulary) {
-        try? db?.execute("DELETE FROM vocabulary WHERE id = ?", params: [vocabulary.id.uuidString])
+        _ = try? db?.execute("DELETE FROM vocabulary WHERE id = ?", params: [vocabulary.id.uuidString])
         notifyVocabularyDidChange()
     }
 

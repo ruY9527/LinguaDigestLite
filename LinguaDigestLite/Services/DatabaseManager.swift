@@ -214,7 +214,7 @@ class DatabaseManager {
     }
 
     func ensureVocabularyCategoryIdsColumn() {
-        try? db?.execute("ALTER TABLE vocabulary ADD COLUMN categoryIds TEXT")
+        _ = try? db?.execute("ALTER TABLE vocabulary ADD COLUMN categoryIds TEXT")
     }
 
     // MARK: - Cloud Sync Schema (P2-02)
@@ -226,18 +226,18 @@ class DatabaseManager {
     func ensureCloudSyncSchema() {
         let tables = ["feeds", "articles", "vocabulary", "categories", "saved_sentences"]
         for table in tables {
-            try? db?.execute("ALTER TABLE \(table) ADD COLUMN updatedAt REAL DEFAULT 0")
-            try? db?.execute("ALTER TABLE \(table) ADD COLUMN isDeleted INTEGER DEFAULT 0")
+            _ = try? db?.execute("ALTER TABLE \(table) ADD COLUMN updatedAt REAL DEFAULT 0")
+            _ = try? db?.execute("ALTER TABLE \(table) ADD COLUMN isDeleted INTEGER DEFAULT 0")
             // SQLite triggers are non-recursive by default, so the inner UPDATE
             // does not re-fire; the WHEN guard also protects explicit stamps.
-            try? db?.execute("""
+            _ = try? db?.execute("""
                 CREATE TRIGGER IF NOT EXISTS trg_\(table)_sync_updated AFTER UPDATE ON \(table)
                 WHEN NEW.updatedAt = OLD.updatedAt
                 BEGIN
                     UPDATE \(table) SET updatedAt = julianday('now') * 86400.0 WHERE id = NEW.id;
                 END
                 """)
-            try? db?.execute("""
+            _ = try? db?.execute("""
                 CREATE TRIGGER IF NOT EXISTS trg_\(table)_sync_inserted AFTER INSERT ON \(table)
                 WHEN NEW.updatedAt = 0
                 BEGIN
@@ -246,7 +246,7 @@ class DatabaseManager {
                 """)
             // Backfill pre-existing rows (created before P2-02, so stamped 0)
             // once so the incremental push (updatedAt > lastPush) includes them.
-            try? db?.execute(
+            _ = try? db?.execute(
                 "UPDATE \(table) SET updatedAt = julianday('now') * 86400.0 WHERE updatedAt = 0"
             )
         }
@@ -297,7 +297,7 @@ class DatabaseManager {
         ]
 
         for statement in cleanupStatements {
-            try? db?.execute(statement)
+            _ = try? db?.execute(statement)
         }
     }
 

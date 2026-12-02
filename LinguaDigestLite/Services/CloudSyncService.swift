@@ -154,8 +154,9 @@ final class CloudSyncService: ObservableObject {
 
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             let once = Once()
-            op.recordChangedBlock = { [weak self] record in
+            op.recordWasChangedBlock = { [weak self] _, result in
                 guard let self else { return }
+                guard case .success(let record) = result else { return }
                 Task { @MainActor in self.applyIncoming(record) }
             }
             op.recordWithIDWasDeletedBlock = { [weak self] recordID, _ in

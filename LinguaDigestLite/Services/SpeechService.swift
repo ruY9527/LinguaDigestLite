@@ -373,7 +373,7 @@ class SpeechService: NSObject, ObservableObject {
         // 添加系统其他可用语音
         for voice in voices {
             let name = voiceDisplayName(voice)
-            if !options.contains { $0.name == name } {
+            if !options.contains(where: { $0.name == name }) {
                 options.append((name, voice))
             }
         }

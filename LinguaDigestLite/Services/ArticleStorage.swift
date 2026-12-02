@@ -54,13 +54,14 @@ extension DatabaseManager {
         return rows.compactMap(articleFromRow)
     }
 
+    @discardableResult
     func addArticle(_ article: Article) -> Article {
         try? insertArticle(article)
         return article
     }
 
     func updateArticle(_ article: Article) {
-        try? db?.execute("""
+        _ = try? db?.execute("""
             UPDATE articles SET title = ?, author = ?, summary = ?, content = ?,
             htmlContent = ?, imageUrl = ?, isRead = ?, isFavorite = ?, readingProgress = ?
             WHERE id = ?
@@ -86,6 +87,7 @@ extension DatabaseManager {
     /// Batch add articles with dedup by (link, feedId). Updates existing articles' content if richer.
     /// P0-01: replaced the scattered `articleQueue` with a single SQLiteHelper
     /// transaction; all statements inside are serialized by SQLiteHelper's lock.
+    @discardableResult
     func addArticles(_ articles: [Article]) -> Int {
         var addedCount = 0
         do {
@@ -139,7 +141,7 @@ extension DatabaseManager {
     }
 
     func markArticleAsRead(_ article: Article) {
-        try? db?.execute("UPDATE articles SET isRead = 1 WHERE id = ?", params: [article.id.uuidString])
+        _ = try? db?.execute("UPDATE articles SET isRead = 1 WHERE id = ?", params: [article.id.uuidString])
     }
 
     /// P0-04: 批量把文章标记为已读；传入 feedId 时仅标记该源，nil 表示全部。
@@ -160,25 +162,26 @@ extension DatabaseManager {
         }
     }
 
+    @discardableResult
     func toggleArticleFavorite(_ article: Article) -> Bool {
         let rows = try? db?.query("SELECT isFavorite FROM articles WHERE id = ?", params: [article.id.uuidString])
         guard let row = rows?.first else { return false }
         let current = (row["isFavorite"] as? Int64) == 1
         let newStatus = !current
-        try? db?.execute("UPDATE articles SET isFavorite = ? WHERE id = ?", params: [newStatus ? 1 : 0, article.id.uuidString])
+        _ = try? db?.execute("UPDATE articles SET isFavorite = ? WHERE id = ?", params: [newStatus ? 1 : 0, article.id.uuidString])
         return newStatus
     }
 
     func updateReadingProgress(_ article: Article, progress: Double) {
-        try? db?.execute("UPDATE articles SET readingProgress = ? WHERE id = ?", params: [progress, article.id.uuidString])
+        _ = try? db?.execute("UPDATE articles SET readingProgress = ? WHERE id = ?", params: [progress, article.id.uuidString])
     }
 
     func deleteArticle(_ article: Article) {
-        try? db?.execute("DELETE FROM articles WHERE id = ? AND isFavorite = 0", params: [article.id.uuidString])
+        _ = try? db?.execute("DELETE FROM articles WHERE id = ? AND isFavorite = 0", params: [article.id.uuidString])
     }
 
     func deleteFavoriteArticle(_ article: Article) {
-        try? db?.execute("DELETE FROM articles WHERE id = ?", params: [article.id.uuidString])
+        _ = try? db?.execute("DELETE FROM articles WHERE id = ?", params: [article.id.uuidString])
     }
 
     // MARK: - P2-02: 轻量计数查询（避免全表拉取后 .count）
@@ -207,13 +210,13 @@ extension DatabaseManager {
 
     func cleanupOldArticles() {
         let thirtyDaysAgo = Date().addingTimeInterval(-30 * 24 * 3600).timeIntervalSince1970
-        try? db?.execute("""
+        _ = try? db?.execute("""
             DELETE FROM articles WHERE isFavorite = 0 AND isRead = 1
             AND publishedAt IS NOT NULL AND publishedAt < ?
         """, params: [thirtyDaysAgo])
 
         let sevenDaysAgo = Date().addingTimeInterval(-7 * 24 * 3600).timeIntervalSince1970
-        try? db?.execute("""
+        _ = try? db?.execute("""
             DELETE FROM articles WHERE isFavorite = 0 AND isRead = 0
             AND publishedAt IS NOT NULL AND publishedAt < ?
         """, params: [sevenDaysAgo])

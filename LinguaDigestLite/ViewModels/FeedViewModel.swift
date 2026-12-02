@@ -190,7 +190,7 @@ class FeedViewModel: ObservableObject {
                 }
 
                 await MainActor.run {
-                    refreshingFeedIds.remove(feedId)
+                    _ = refreshingFeedIds.remove(feedId)
                 }
 
                 // Launch next feed

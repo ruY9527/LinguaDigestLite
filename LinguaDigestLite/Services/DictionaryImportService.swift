@@ -329,7 +329,7 @@ class DictionaryImportService: NSObject, ObservableObject {
         }
         
         // 解析数据行
-        for (lineIndex, line) in lines.dropFirst().enumerated() {
+        for (_, line) in lines.dropFirst().enumerated() {
             let values = parseCSVLine(String(line))
             
             guard let wordIndex = headerMap["word"],
@@ -481,7 +481,7 @@ class DictionaryImportService: NSObject, ObservableObject {
         var skipped = 0
         var updated = 0
         var warnings: [String] = []
-        var errors: [String] = []
+        let errors: [String] = []
         
         let total = entries.count
         
