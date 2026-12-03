@@ -93,6 +93,7 @@
 		P1OPBF /* OPMLService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1OPFR; };
 		P1EFBF /* EditFeedSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1EFFR; };
 		P1IUBF /* ImportArticleURLSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P1IUFR; };
+		P3LTBF /* ImportLocalTextSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P3LTFR; };
 		P2BKCF /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2BKFR; };
 		P2BRCF /* BackupRestoreSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2BRFR; };
 		P2CLBF /* CloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2CLFR; };
@@ -195,6 +196,7 @@
 		P1OPFR /* OPMLService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPMLService.swift; sourceTree = "<group>"; };
 		P1EFFR /* EditFeedSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditFeedSheetView.swift; sourceTree = "<group>"; };
 		P1IUFR /* ImportArticleURLSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportArticleURLSheet.swift; sourceTree = "<group>"; };
+		P3LTFR /* ImportLocalTextSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportLocalTextSheet.swift; sourceTree = "<group>"; };
 		P2BKFR /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupService.swift; sourceTree = "<group>"; };
 		P2BRFR /* BackupRestoreSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRestoreSheet.swift; sourceTree = "<group>"; };
 		P2CLFR /* CloudSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncService.swift; sourceTree = "<group>"; };
@@ -318,6 +320,7 @@
 				P1AIFR2 /* AISettingsView.swift */,
 				P1EFFR /* EditFeedSheetView.swift */,
 				P1IUFR /* ImportArticleURLSheet.swift */,
+				P3LTFR /* ImportLocalTextSheet.swift */,
 				P2BRFR /* BackupRestoreSheet.swift */,
 				P2CSFR /* CloudSyncSettingsView.swift */,
 				P2IPFR /* IPadArticleSplitView.swift */,
@@ -584,6 +587,7 @@
 				P1OPBF /* OPMLService.swift in Sources */,
 				P1EFBF /* EditFeedSheetView.swift in Sources */,
 				P1IUBF /* ImportArticleURLSheet.swift in Sources */,
+				P3LTBF /* ImportLocalTextSheet.swift in Sources */,
 				P2BKCF /* BackupService.swift in Sources */,
 				P2BRCF /* BackupRestoreSheet.swift in Sources */,
 				P2CLBF /* CloudSyncService.swift in Sources */,

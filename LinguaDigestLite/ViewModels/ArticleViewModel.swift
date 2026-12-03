@@ -183,6 +183,77 @@ class ArticleViewModel: ObservableObject {
         }
     }
 
+    // MARK: - P3-01: 本地文本 / Markdown 导入
+
+    /// 清理 Markdown 标记，保留纯文本（标题符号、行内链接、粗斜体标记）。
+    static func cleanLocalText(_ text: String) -> String {
+        var result = text
+        let linkRegex = try? NSRegularExpression(pattern: "\\[([^\\]]+)\\]\\([^)]*\\)")
+        result = linkRegex?.stringByReplacingMatches(
+            in: result,
+            range: NSRange(result.startIndex..., in: result),
+            withTemplate: "$1"
+        ) ?? result
+        let headingRegex = try? NSRegularExpression(pattern: "(?m)^#{1,6}\\s*")
+        result = headingRegex?.stringByReplacingMatches(
+            in: result,
+            range: NSRange(result.startIndex..., in: result),
+            withTemplate: ""
+        ) ?? result
+        result = result.replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "__", with: "")
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 从正文推断标题：取首个非空行（已清 Markdown），最多 40 字符。
+    static func inferImportedTitle(from text: String) -> String {
+        let cleaned = cleanLocalText(text)
+        let firstLine = cleaned
+            .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
+            .first.map(String.init) ?? ""
+        let trimmed = firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return L("localImport.untitled") }
+        return String(trimmed.prefix(40))
+    }
+
+    /// P3-01: 把本地文本 / Markdown / 剪贴板内容保存为离线文章。
+    /// 归入隐藏的 local://imports 源；link 带 local:// 前缀，阅读器据此跳过网络抓取。
+    @discardableResult
+    func importLocalText(title: String, body: String, source: String) -> Article? {
+        let cleanedBody = Self.cleanLocalText(body)
+        guard !cleanedBody.isEmpty else {
+            errorMessage = L("error.localImport.empty")
+            return nil
+        }
+
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTitle = trimmedTitle.isEmpty
+            ? Self.inferImportedTitle(from: cleanedBody)
+            : trimmedTitle
+        let trimmedSource = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedAuthor = trimmedSource.isEmpty
+            ? L("localImport.defaultSource")
+            : trimmedSource
+
+        let localFeedId = databaseManager.ensureLocalImportsFeed()
+        let articleId = UUID()
+        let article = Article(
+            id: articleId,
+            feedId: localFeedId,
+            title: resolvedTitle,
+            link: "local://imports/\(articleId.uuidString)",
+            author: resolvedAuthor,
+            summary: String(cleanedBody.prefix(200)),
+            content: cleanedBody
+        )
+        databaseManager.addArticle(article)
+
+        isLoading = false
+        errorMessage = nil
+        loadArticles()
+        return article
+    }
+
     /// 搜索文章
     func searchArticles(query: String) {
         guard !query.isEmpty else {

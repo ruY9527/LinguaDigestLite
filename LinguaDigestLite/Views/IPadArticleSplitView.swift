@@ -22,6 +22,8 @@ struct IPadArticleSplitView: View {
     /// 传给阅读器的一次性定位目标；传入后清空，避免重复定位。
     @State private var detailTarget: ArticleNavigationTarget?
     @State private var searchText: String = ""
+    /// P3-01: 导入本地文本 / Markdown / 剪贴板内容
+    @State private var showingImportLocal: Bool = false
 
     private var feedsById: [UUID: Feed] {
         Dictionary(uniqueKeysWithValues: feedViewModel.feeds.map { ($0.id, $0) })
@@ -50,6 +52,13 @@ struct IPadArticleSplitView: View {
             guard let feedId else { return }
             articleViewModel.selectFeed(feedId: feedId)
             selectedFeedFilterId = nil
+        }
+        // P3-01: 导入本地文本 / Markdown / 剪贴板，成功后在左栏选中并打开阅读器
+        .sheet(isPresented: $showingImportLocal) {
+            ImportLocalTextSheet(articleViewModel: articleViewModel) { article in
+                selectedArticleId = article.id
+                detailTarget = nil
+            }
         }
     }
 
@@ -116,6 +125,11 @@ struct IPadArticleSplitView: View {
                     }
                     Button { articleViewModel.showFavorites() } label: {
                         Label(L("filter.favorites"), systemImage: "star.fill")
+                    }
+                    Divider()
+                    // P3-01: 导入本地文本 / Markdown / 剪贴板
+                    Button { showingImportLocal = true } label: {
+                        Label(L("localImport.action"), systemImage: "doc.text")
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease.circle")

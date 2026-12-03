@@ -23,10 +23,10 @@ class FeedViewModel: ObservableObject {
         loadRefreshLogs()
     }
 
-    /// 加载所有RSS源
+    /// 加载所有可见的RSS源（排除 P3-01 隐藏的本地导入源）
     func loadFeeds() {
         databaseManager.syncBuiltInFeeds()
-        feeds = databaseManager.fetchAllFeeds()
+        feeds = databaseManager.fetchVisibleFeeds()
     }
 
     /// 刷新指定的RSS源
@@ -489,9 +489,9 @@ class FeedViewModel: ObservableObject {
         return OPMLImportResult(imported: imported, skipped: skipped)
     }
 
-    /// 导出当前所有订阅源为 OPML 2.0 文档
+    /// 导出当前所有可见订阅源为 OPML 2.0 文档（排除隐藏的本地导入源）
     func exportOPML() -> String {
-        OPMLService.generateOPML(feeds: databaseManager.fetchAllFeeds())
+        OPMLService.generateOPML(feeds: databaseManager.fetchVisibleFeeds())
     }
 
     /// 更新订阅源标题/备注/刷新间隔（P1-04 单源编辑）

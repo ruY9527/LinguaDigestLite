@@ -28,6 +28,8 @@ struct ArticleListView: View {
     @State private var showingMarkAllDone: Bool = false
     /// P1-04: 导入任意英文网页文章
     @State private var showingImportURL: Bool = false
+    /// P3-01: 导入本地文本 / Markdown / 剪贴板内容
+    @State private var showingImportLocal: Bool = false
 
     /// P2-02: Feed 字典，O(1) 查找文章所属源；清理未使用的 sourceInfoPosition
     private var feedsById: [UUID: Feed] {
@@ -74,6 +76,14 @@ struct ArticleListView: View {
             // P1-04: 导入网页文章，成功后立即打开阅读器
             .sheet(isPresented: $showingImportURL) {
                 ImportArticleURLSheet(articleViewModel: viewModel) { article in
+                    selectedArticle = article
+                    readerTarget = nil
+                    showingReader = true
+                }
+            }
+            // P3-01: 导入本地文本 / Markdown / 剪贴板，成功后立即打开阅读器
+            .sheet(isPresented: $showingImportLocal) {
+                ImportLocalTextSheet(articleViewModel: viewModel) { article in
                     selectedArticle = article
                     readerTarget = nil
                     showingReader = true
@@ -190,6 +200,15 @@ struct ArticleListView: View {
                     .foregroundColor(.blue)
             }
             .accessibilityLabel(L("webImport.title"))
+
+            // P3-01: 导入本地文本 / Markdown / 剪贴板
+            Button {
+                showingImportLocal = true
+            } label: {
+                Image(systemName: "doc.text")
+                    .foregroundColor(.blue)
+            }
+            .accessibilityLabel(L("localImport.title"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

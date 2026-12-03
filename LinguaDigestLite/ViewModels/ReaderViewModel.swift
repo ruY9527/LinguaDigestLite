@@ -154,6 +154,17 @@ class ReaderViewModel: ObservableObject {
 
         Task {
             let existingContent = bestAvailableLocalContent()
+
+            // P3-01: 本地导入文章（local://）直接使用本地正文，不触发任何网络抓取。
+            if article.link.hasPrefix("local://") {
+                await MainActor.run {
+                    self.content = existingContent
+                    self.isLoadingContent = false
+                }
+                self.scheduleHighlightAnalysis()
+                return
+            }
+
             let shouldFetchRemoteFullContent = existingContent.count < 800 ||
                 existingContent.components(separatedBy: "\n\n").count < 4
 

@@ -45,6 +45,36 @@ extension DatabaseManager {
         return rows.compactMap(feedFromRow)
     }
 
+    /// P3-01: 隐藏的本地导入源地址；isActive = false，不参与 RSS 刷新。
+    static let localImportsFeedURL = "local://imports"
+
+    /// P3-01: 对外可见的订阅源（排除隐藏的本地导入源）。
+    func fetchVisibleFeeds() -> [Feed] {
+        fetchAllFeeds().filter { $0.feedUrl != Self.localImportsFeedURL }
+    }
+    private static let localImportsFeedID = "A1B2C3D4-0000-4000-8000-000000000001"
+
+    /// 确保本地导入源存在，返回其稳定 UUID。重复调用幂等。
+    @discardableResult
+    func ensureLocalImportsFeed() -> UUID {
+        let feedURL = Self.localImportsFeedURL
+        if let existing = fetchAllFeeds().first(where: { $0.feedUrl == feedURL }) {
+            return existing.id
+        }
+
+        let stableID = UUID(uuidString: Self.localImportsFeedID) ?? UUID()
+        var feed = Feed(
+            id: stableID,
+            title: L("feed.localImports"),
+            link: feedURL,
+            feedUrl: feedURL,
+            isBuiltIn: false
+        )
+        feed.isActive = false
+        addFeed(feed)
+        return stableID
+    }
+
     func fetchActiveFeeds() -> [Feed] {
         guard let rows = try? db?.query("SELECT * FROM feeds WHERE isActive = 1 ORDER BY isBuiltIn DESC, createdAt ASC") else { return [] }
         return rows.compactMap(feedFromRow)
