@@ -97,6 +97,14 @@ class ArticleViewModel: ObservableObject {
     /// P0-04: 一键把当前筛选范围内的文章全部标为已读
     @discardableResult
     func markAllAsRead() -> Int {
+        if showingFavoritesOnly {
+            let unreadFavorites = articles.filter { !$0.isRead }
+            for article in unreadFavorites {
+                databaseManager.markArticleAsRead(article)
+            }
+            loadArticles()
+            return unreadFavorites.count
+        }
         let count = databaseManager.markAllArticlesAsRead(feedId: selectedFeedId)
         loadArticles()
         return count
@@ -126,18 +134,21 @@ class ArticleViewModel: ObservableObject {
             return article
         }
 
-        isLoading = true
+        await MainActor.run {
+            isLoading = true
+        }
 
         do {
             let (content, htmlContent) = try await feedService.fetchFullArticleContent(from: article.link)
 
-            await MainActor.run {
-                isLoading = false
-            }
-
             var updatedArticle = article
             updatedArticle.content = content
             updatedArticle.htmlContent = htmlContent
+            databaseManager.updateArticle(updatedArticle)
+
+            await MainActor.run {
+                isLoading = false
+            }
 
             return updatedArticle
         } catch {
@@ -254,18 +265,31 @@ class ArticleViewModel: ObservableObject {
         return article
     }
 
-    /// 搜索文章
+    /// 搜索文章（尊重当前筛选条件：收藏/未读/指定源）
     func searchArticles(query: String) {
-        guard !query.isEmpty else {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
             loadArticles()
             return
         }
 
         isLoading = true
+        let lowered = trimmed.lowercased()
 
-        articles = databaseManager.fetchAllArticles().filter { article in
-            article.title.lowercased().contains(query.lowercased()) ||
-            article.summary?.lowercased().contains(query.lowercased()) ?? false
+        let baseArticles: [Article]
+        if showingFavoritesOnly {
+            baseArticles = databaseManager.fetchFavoriteArticles()
+        } else if showingUnreadOnly {
+            baseArticles = databaseManager.fetchUnreadArticles()
+        } else if let feedId = selectedFeedId {
+            baseArticles = databaseManager.fetchArticles(for: feedId)
+        } else {
+            baseArticles = databaseManager.fetchAllArticles()
+        }
+
+        articles = baseArticles.filter { article in
+            article.title.lowercased().contains(lowered) ||
+            (article.summary?.lowercased().contains(lowered) ?? false)
         }
 
         isLoading = false

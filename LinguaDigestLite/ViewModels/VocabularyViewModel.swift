@@ -197,10 +197,8 @@ class VocabularyViewModel: ObservableObject {
             icon: icon,
             isDefault: false
         )
-        print("📝 Creating category: \(name)")
         databaseManager.addCategory(category)
         loadCategories()
-        print("📋 Categories after add: \(categories.map { $0.name })")
     }
 
     /// 更新分类
@@ -211,10 +209,11 @@ class VocabularyViewModel: ObservableObject {
 
     /// 删除分类
     func deleteCategory(_ category: VocabularyCategory) {
+        let wasSelected = (selectedCategory?.id == category.id)
         databaseManager.deleteCategory(category)
         loadCategories()
-        // 如果删除的是当前选中的分类，切换到全部
-        if selectedCategory?.id == category.id {
+        // 如果删除的是当前选中的分类，切换到全部并刷新生词列表
+        if wasSelected {
             selectedCategory = allCategory
             loadVocabulary()
         }
@@ -286,6 +285,7 @@ class VocabularyViewModel: ObservableObject {
         reviewSessionWords = todayReviewWords
         reviewSessionIndex = 0
         reviewCompletedCount = 0
+        cachedListeningChoices.removeAll()
         showingReviewMode = true
         currentReviewWord = reviewSessionWords.first
     }
@@ -334,9 +334,16 @@ class VocabularyViewModel: ObservableObject {
         return result.contains("_____") ? result : nil
     }
 
-    /// 听音辨义：4 选 1 释义，干扰项从本地生词本随机抽取。
+    /// 缓存每个复习词的听音选义选项，避免用户点选触发重绘时选项被重新随机打乱
+    private var cachedListeningChoices: [UUID: [String]] = [:]
+
+    /// 听音辨义：4 选 1 释义，干扰项从本地生词本随机抽取并按词缓存。
     /// 不足 4 个不同释义时返回 nil，调用方回退闪卡。
     func listeningChoices(for word: Vocabulary) -> [String]? {
+        if let cached = cachedListeningChoices[word.id] {
+            return cached
+        }
+
         let correct = firstDefinition(of: word)
         guard !correct.isEmpty else { return nil }
 
@@ -349,6 +356,7 @@ class VocabularyViewModel: ObservableObject {
         guard candidates.count >= 3 else { return nil }
         var choices = Array(candidates.prefix(3)) + [correct]
         choices.shuffle()
+        cachedListeningChoices[word.id] = choices
         return choices
     }
 
@@ -375,17 +383,18 @@ class VocabularyViewModel: ObservableObject {
         return DictionaryService.shared.getDefinition(for: word.word) ?? ""
     }
 
-    /// P0-06: 会话队列游标前移；完成后 reload，但会话本身不受后台刷新影响。
-    private func advanceReviewSession() {
-        reviewCompletedCount += 1
+    /// P0-06: 会话队列游标前移；完成后保留弹窗展示完成页并刷新数据与 Widget 快照。
+    private func advanceReviewSession(counted: Bool) {
+        if counted {
+            reviewCompletedCount += 1
+        }
         reviewSessionIndex += 1
 
         if reviewSessionIndex < reviewSessionWords.count {
             currentReviewWord = reviewSessionWords[reviewSessionIndex]
         } else {
-            showingReviewMode = false
             currentReviewWord = nil
-            loadVocabulary()
+            reloadData()
         }
     }
 
@@ -405,12 +414,12 @@ class VocabularyViewModel: ObservableObject {
             reviewSessionWords[reviewSessionIndex] = updatedWord
         }
 
-        advanceReviewSession()
+        advanceReviewSession(counted: true)
     }
 
-    /// 跳过当前单词
+    /// 跳过当前单词（不计入已完成数）
     func skipCurrentReview() {
-        advanceReviewSession()
+        advanceReviewSession(counted: false)
     }
 
     /// 结束复习
@@ -419,7 +428,8 @@ class VocabularyViewModel: ObservableObject {
         currentReviewWord = nil
         reviewSessionWords = []
         reviewSessionIndex = 0
-        loadVocabulary()
+        cachedListeningChoices.removeAll()
+        reloadData()
     }
 
     /// 朗读单词

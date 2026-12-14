@@ -33,6 +33,8 @@ struct VocabularyListView: View {
     @State private var showingSentenceReview: Bool = false
     /// P1-02: 学习统计看板
     @State private var showingStudyStats: Bool = false
+    /// P1-01: 模式选择器选中后待启动的模式（在 picker 关闭后启动，避免取消误触发与 sheet 竞态）
+    @State private var pendingReviewMode: ReviewMode? = nil
 
     var body: some View {
         NavigationStack {
@@ -110,6 +112,7 @@ struct VocabularyListView: View {
                             } label: {
                                 Image(systemName: "brain.head.profile")
                             }
+                            .disabled(viewModel.todayReviewWords.isEmpty && sentenceViewModel.sentences.isEmpty)
                         } else {
                             Button {
                                 showingSentenceReview = true
@@ -137,19 +140,26 @@ struct VocabularyListView: View {
             .sheet(isPresented: $viewModel.showingReviewMode) {
                 ReviewView(viewModel: viewModel)
             }
-            // P1-01: 复习模式选择器
+            // P1-01: 复习模式选择器（仅在用户明确选择模式后启动，取消不触发；.sentence 路由到 SentenceReviewView）
             .sheet(isPresented: $viewModel.showingReviewModePicker, onDismiss: {
-                viewModel.startReview(mode: viewModel.reviewMode)
-            }) {
-                ReviewModePickerView(currentMode: viewModel.reviewMode) { mode in
+                guard let mode = pendingReviewMode else { return }
+                pendingReviewMode = nil
+                if mode == .sentence {
+                    showingSentenceReview = true
+                } else {
                     viewModel.startReview(mode: mode)
                 }
+            }) {
+                ReviewModePickerView(currentMode: viewModel.reviewMode) { mode in
+                    pendingReviewMode = mode
+                }
             }
-            // P1-01: 学习数据导出
+            // P1-01: 学习数据导出（同时传递全量与当前分类数据，确保范围选择准确）
             .sheet(isPresented: $showingExportSheet) {
                 ExportLearningDataSheet(
                     vocabulary: viewModel.vocabulary,
-                    sentences: sentenceViewModel.sentences,
+                    allVocabulary: DatabaseManager.shared.fetchAllVocabulary(),
+                    sentences: DatabaseManager.shared.fetchAllSentences(),
                     currentCategoryName: viewModel.selectedCategory?.name
                 )
             }
@@ -173,6 +183,7 @@ struct VocabularyListView: View {
             }
             .sheet(isPresented: $showingCategoryList, onDismiss: {
                 viewModel.loadCategories()
+                sentenceViewModel.loadCategories()
             }) {
                 CategoryListView(viewModel: viewModel)
             }

@@ -77,7 +77,7 @@ class RSSParser: NSObject, XMLParserDelegate {
     }
 
     private func updateFeed(_ mutate: (inout Feed) -> Void) {
-        guard var current = feed else { return }
+        var current = feed ?? Feed(title: "", link: "", feedUrl: feedUrl, isBuiltIn: false)
         mutate(&current)
         feed = current
     }
@@ -99,15 +99,22 @@ class RSSParser: NSObject, XMLParserDelegate {
         currentText = ""
         currentLinkCameFromAttribute = false
 
-        // P1-06: Atom <link href="..." rel="alternate"/>（优先 alternate 或无 rel）
+        // P1-06: Atom <link href="..." rel="alternate"/>（只要含 href 属性就标记为属性链接，
+        // 避免 rel="self"/rel="enclosure" 的自闭合标签在 didEndElement 把已有 link 清空）
         if local == "link", let href = attributeDict["href"] {
+            currentLinkCameFromAttribute = true
             let rel = attributeDict["rel"]?.lowercased()
             if rel == nil || rel == "alternate" {
-                currentLinkCameFromAttribute = true
                 if isInsideItem {
-                    currentArticle?.link = href
+                    if currentArticle?.link == nil || rel == "alternate" {
+                        currentArticle?.link = href
+                    }
                 } else {
-                    updateFeed { $0.link = href }
+                    updateFeed {
+                        if $0.link.isEmpty || rel == "alternate" {
+                            $0.link = href
+                        }
+                    }
                 }
             }
         }
@@ -174,19 +181,18 @@ class RSSParser: NSObject, XMLParserDelegate {
     private func handleFeedElement(local: String, full: String, text: String) {
         switch local {
         case "title":
+            guard !parentHas("image"), !full.hasPrefix("media:") else { return }
             let clean = HTMLContentExtractor.cleanHTMLContent(text)
-            if feed == nil {
-                feed = Feed(title: clean, link: "", feedUrl: feedUrl, isBuiltIn: false)
-            } else {
-                updateFeed { $0.title = clean }
-            }
+            updateFeed { $0.title = clean }
 
         case "link":
-            if !currentLinkCameFromAttribute {
+            guard !parentHas("image") else { return }
+            if !currentLinkCameFromAttribute, !text.isEmpty {
                 updateFeed { $0.link = text }
             }
 
         case "description", "subtitle": // Atom 用 subtitle
+            guard !parentHas("image"), !full.hasPrefix("media:") else { return }
             updateFeed { $0.description = text }
 
         case "url":
@@ -203,10 +209,11 @@ class RSSParser: NSObject, XMLParserDelegate {
     private func handleItemElement(local: String, full: String, text: String) {
         switch local {
         case "title":
+            guard !full.hasPrefix("media:") else { return }
             currentArticle?.title = HTMLContentExtractor.cleanHTMLContent(text)
 
         case "link":
-            if !currentLinkCameFromAttribute {
+            if !currentLinkCameFromAttribute, !text.isEmpty {
                 currentArticle?.link = text
             }
 
@@ -222,14 +229,16 @@ class RSSParser: NSObject, XMLParserDelegate {
             if full == "dc:creator" { currentArticle?.author = text }
 
         case "description", "summary":
-            currentArticle?.summary = text
+            guard !full.hasPrefix("media:") else { return }
+            if !text.isEmpty { currentArticle?.summary = text }
 
         case "pubdate", "published", "updated", "date":
             if currentArticle?.publishedAt == nil {
                 currentArticle?.publishedAt = parseDate(text)
             }
 
-        case "content", "encoded": // <content> 与 <content:encoded>
+        case "content", "encoded": // <content> 与 <content:encoded>（排除 <media:content/>）
+            guard !full.hasPrefix("media:"), !text.isEmpty else { return }
             currentArticle?.content = text
 
         default:
@@ -264,47 +273,60 @@ class RSSParser: NSObject, XMLParserDelegate {
         currentArticle = nil
     }
 
+    private static let dateFormatterLock = NSLock()
+    private static let iso8601WithFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds, .withColonSeparatorInTimeZone]
+        return f
+    }()
+    private static let iso8601Standard: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    private static let cachedDateFormatters: [DateFormatter] = [
+        "EEE, dd MMM yyyy HH:mm:ss Z",
+        "EEE, dd MMM yyyy HH:mm:ss zzz",
+        "EEE, dd MMM yyyy HH:mm:ss",
+        "EEE, dd MMM yyyy HH:mm Z",
+        "EEE, dd MMM yyyy HH:mm zzz",
+        "dd MMM yyyy HH:mm:ss Z",
+        "dd MMM yyyy HH:mm:ss zzz",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ssZ",
+        "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss",
+        "yyyy-MM-dd HH:mm:ss Z",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd",
+        "MM/dd/yyyy HH:mm:ss",
+        "dd/MM/yyyy HH:mm:ss"
+    ].map { format in
+        let formatter = DateFormatter()
+        formatter.dateFormat = format
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }
+
     private func parseDate(_ dateString: String) -> Date? {
         let trimmed = dateString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        let iso8601Formatter = ISO8601DateFormatter()
-        iso8601Formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds, .withColonSeparatorInTimeZone]
-        if let date = iso8601Formatter.date(from: trimmed) {
+        Self.dateFormatterLock.lock()
+        defer { Self.dateFormatterLock.unlock() }
+
+        if let date = Self.iso8601WithFraction.date(from: trimmed) {
             return date
         }
-        iso8601Formatter.formatOptions = [.withInternetDateTime]
-        if let date = iso8601Formatter.date(from: trimmed) {
+        if let date = Self.iso8601Standard.date(from: trimmed) {
             return date
         }
 
-        let dateFormats = [
-            "EEE, dd MMM yyyy HH:mm:ss Z",
-            "EEE, dd MMM yyyy HH:mm:ss zzz",
-            "EEE, dd MMM yyyy HH:mm:ss",
-            "EEE, dd MMM yyyy HH:mm Z",
-            "EEE, dd MMM yyyy HH:mm zzz",
-            "dd MMM yyyy HH:mm:ss Z",
-            "dd MMM yyyy HH:mm:ss zzz",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ssZ",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd HH:mm:ss Z",
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd",
-            "MM/dd/yyyy HH:mm:ss",
-            "dd/MM/yyyy HH:mm:ss",
-        ]
-
-        for format in dateFormats {
-            let formatter = DateFormatter()
-            formatter.dateFormat = format
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for formatter in Self.cachedDateFormatters {
             if let date = formatter.date(from: trimmed) {
                 return date
             }

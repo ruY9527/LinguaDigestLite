@@ -68,6 +68,12 @@ struct ImportArticleURLSheet: View {
                     Button(L("common.cancel")) { dismiss() }
                 }
             }
+            .onAppear {
+                articleViewModel.errorMessage = nil
+            }
+            .onDisappear {
+                articleViewModel.errorMessage = nil
+            }
         }
     }
 

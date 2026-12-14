@@ -147,7 +147,7 @@ struct ReaderQuickSettingsSheet: View {
         Section(L("setting.font")) {
             Picker(L("setting.font"), selection: fontNameBinding) {
                 ForEach(Array(ReadingSettings.standardFonts.keys.sorted()), id: \.self) { name in
-                    Text(name).tag(name)
+                    Text(name == "System" ? L("default.font") : name).tag(name)
                 }
             }
             .pickerStyle(.menu)
@@ -157,8 +157,19 @@ struct ReaderQuickSettingsSheet: View {
     private var fontNameBinding: Binding<String> {
         let settings = userSettings
         return Binding(
-            get: { settings.readingSettings.fontName ?? "System" },
-            set: { settings.readingSettings.fontName = ($0 == "System") ? nil : $0 }
+            get: {
+                guard let stored = settings.readingSettings.fontName else { return "System" }
+                if let matched = ReadingSettings.standardFonts.first(where: { $0.value == stored })?.key {
+                    return matched
+                }
+                if ReadingSettings.standardFonts[stored] != nil {
+                    return stored
+                }
+                return "System"
+            },
+            set: { displayName in
+                settings.readingSettings.fontName = ReadingSettings.standardFonts[displayName] ?? nil
+            }
         )
     }
 
@@ -203,7 +214,7 @@ struct ReaderQuickSettingsSheet: View {
                 Text(L("speech.rate.verySlow"))
                     .font(.caption)
                     .foregroundColor(.secondary)
-                Slider(value: speechRateBinding, in: 0...1, step: 0.05)
+                Slider(value: speechRateBinding, in: 0.3...0.8, step: 0.05)
                 Text(L("speech.rate.veryFast"))
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -214,8 +225,11 @@ struct ReaderQuickSettingsSheet: View {
     private var speechRateBinding: Binding<Float> {
         let settings = userSettings
         return Binding(
-            get: { settings.readingSettings.speechRate },
-            set: { settings.readingSettings.speechRate = $0 }
+            get: { min(0.8, max(0.3, settings.readingSettings.speechRate)) },
+            set: { newRate in
+                settings.readingSettings.speechRate = newRate
+                SpeechService.shared.updateSpeechRate(newRate)
+            }
         )
     }
 }

@@ -29,9 +29,9 @@ class NotificationService: NSObject {
     
     // MARK: - 权限请求
     
-    /// 请求通知权限（仅在用户主动开启提醒时调用）
+    /// 请求通知权限（仅在用户主动开启提醒时调用，不使用 .provisional 避免静默授权与 .authorized 检查不一致）
     func requestAuthorization(completion: @escaping (Bool, Error?) -> Void) {
-        let options: UNAuthorizationOptions = [.alert, .sound, .badge, .provisional]
+        let options: UNAuthorizationOptions = [.alert, .sound, .badge]
         
         notificationCenter.requestAuthorization(options: options) { granted, error in
             DispatchQueue.main.async {

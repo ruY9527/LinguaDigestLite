@@ -28,7 +28,8 @@ struct AddFeedSheetView: View {
 
                     TextField(L("feed.url"), text: $url)
                         .textContentType(.URL)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .submitLabel(.done)
                 }
@@ -49,6 +50,7 @@ struct AddFeedSheetView: View {
                             Spacer()
                         }
                     } else {
+                        let trimmedUrlEmpty = url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         Button {
                             addFeed()
                         } label: {
@@ -56,11 +58,11 @@ struct AddFeedSheetView: View {
                                 Spacer()
                                 Text(L("common.add"))
                                     .fontWeight(.semibold)
-                                    .foregroundColor(url.isEmpty ? .gray : .blue)
+                                    .foregroundColor(trimmedUrlEmpty ? .gray : .blue)
                                 Spacer()
                             }
                         }
-                        .disabled(url.isEmpty || isLoading)
+                        .disabled(trimmedUrlEmpty || isLoading)
 
                         Button {
                             dismiss()

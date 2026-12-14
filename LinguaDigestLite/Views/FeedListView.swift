@@ -88,7 +88,9 @@ struct FeedListView: View {
                 RefreshLogView(viewModel: viewModel)
             }
             .alert(L("common.error"), isPresented: $showingErrorMessage) {
-                Button(L("common.ok"), role: .cancel) { }
+                Button(L("common.ok"), role: .cancel) {
+                    viewModel.errorMessage = nil
+                }
             } message: {
                 Text(viewModel.errorMessage ?? L("error.unknown"))
             }
@@ -103,7 +105,9 @@ struct FeedListView: View {
                 Text(L("alert.resubscribeMsg"))
             }
             .onChange(of: viewModel.errorMessage) { newValue in
-                showingErrorMessage = newValue != nil
+                if !showingAddFeed {
+                    showingErrorMessage = newValue != nil
+                }
             }
             // P1-04: OPML 文件导入
             .fileImporter(
@@ -467,10 +471,14 @@ struct FeedRowView: View {
             .cornerRadius(8)
     }
 
-    /// 格式化日期
-    private func formatDate(_ date: Date) -> String {
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+        return formatter
+    }()
+
+    /// 格式化日期
+    private func formatDate(_ date: Date) -> String {
+        Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
     }
 }

@@ -22,8 +22,18 @@ final class KeychainHelper {
             kSecAttrService as String: service,
             kSecAttrAccount as String: key
         ]
-        // 先删旧值（SecItemUpdate 在不存在时会失败）
-        SecItemDelete(query as CFDictionary)
+        // 先原子更新；仅在条目不存在时新增，避免先删后加失败导致旧 Key 丢失
+        let updateAttrs: [String: Any] = [
+            kSecValueData as String: data
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return true
+        }
+        if updateStatus != errSecItemNotFound {
+            print("❌ KeychainHelper.save update failed: \(updateStatus)")
+            return false
+        }
         let add: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

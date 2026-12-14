@@ -254,7 +254,11 @@ private struct NativeTranslationBridgeView: View {
         EmptyView()
             .task(id: requestID) {
                 guard requestID > 0, !sourceText.isEmpty else { return }
-                configuration = TranslationSession.Configuration()
+                if configuration == nil {
+                    configuration = TranslationSession.Configuration()
+                } else {
+                    configuration?.invalidate()
+                }
             }
             .translationTask(configuration) { session in
                 guard !sourceText.isEmpty else { return }

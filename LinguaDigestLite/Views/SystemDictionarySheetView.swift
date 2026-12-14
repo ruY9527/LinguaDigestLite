@@ -85,7 +85,7 @@ struct SystemDictionarySheetView: View {
                     }
 
                     if !viewModel.selectedCategoriesForWord.isEmpty {
-                        Text(String(format: L("category.addLabel"), viewModel.selectedCategoriesForWord.map(\.name).joined(separator: "、")))
+                        Text(String(format: L("category.addLabel"), viewModel.selectedCategoriesForWord.map(\.name).joined(separator: L("list.separator"))))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

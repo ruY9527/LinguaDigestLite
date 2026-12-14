@@ -60,7 +60,9 @@ struct ReviewView: View {
                 resetModeTransientState()
             }) {
                 ReviewModePickerView(currentMode: viewModel.reviewMode) { mode in
-                    viewModel.startReview(mode: mode)
+                    let targetMode: ReviewMode = (mode == .sentence) ? .flashcard : mode
+                    viewModel.reviewMode = targetMode
+                    UserSettings.shared.lastReviewMode = targetMode
                     resetModeTransientState()
                     showingModeSwitch = false
                 }

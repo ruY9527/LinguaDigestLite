@@ -20,16 +20,22 @@ enum HTMLEntityDecoder {
         pattern: "&(amp|lt|gt|quot|apos|nbsp)(?![a-zA-Z0-9_;])", options: []
     )
 
+    /// 预排序命名实体表（长键优先，排除 &amp;），避免每次解码重复排序 115 个条目
+    private static let sortedNamedEntities: [(key: String, value: String)] = namedEntities
+        .filter { $0.key != "&amp;" }
+        .sorted { $0.key.count > $1.key.count }
+
     /// 解码HTML实体（完整版）
     static func decodeHTMLEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+
         // 1. 十六进制 &#xNNNN; / 十进制 &#NNNN; 数字实体
         var result = decodeNumericEntities(text, regex: hexRegex, radix: 16)
         result = decodeNumericEntities(result, regex: decimalRegex, radix: 10)
 
         // 2. 命名实体：区分大小写（&eacute; 与 &Eacute; 不再互相干扰），
         //    长键优先，且跳过 &amp; —— 留到最后解码，避免 &amp;lt; 被二次解码为 "<"。
-        for (entity, replacement) in namedEntities.sorted(by: { $0.key.count > $1.key.count })
-            where entity != "&amp;" {
+        for (entity, replacement) in sortedNamedEntities {
             result = result.replacingOccurrences(of: entity, with: replacement, options: [])
         }
 

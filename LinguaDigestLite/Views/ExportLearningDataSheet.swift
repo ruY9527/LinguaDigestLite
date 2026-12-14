@@ -10,6 +10,7 @@ import SwiftUI
 /// P1-01: 生词/收藏句导出面板
 struct ExportLearningDataSheet: View {
     let vocabulary: [Vocabulary]
+    var allVocabulary: [Vocabulary]? = nil
     let sentences: [SavedSentence]
     var currentCategoryName: String? = nil
 
@@ -20,9 +21,17 @@ struct ExportLearningDataSheet: View {
     @State private var exportedFileURL: URL?
     @State private var errorMessage: String?
 
+    private var targetVocabulary: [Vocabulary] {
+        switch scope {
+        case .allVocabulary: return allVocabulary ?? vocabulary
+        case .currentCategory: return vocabulary
+        case .allSentences: return []
+        }
+    }
+
     private var estimatedCount: Int {
         switch scope {
-        case .allVocabulary, .currentCategory: return vocabulary.count
+        case .allVocabulary, .currentCategory: return targetVocabulary.count
         case .allSentences: return sentences.count
         }
     }
@@ -98,7 +107,7 @@ struct ExportLearningDataSheet: View {
         guard let url = LearningExportService.export(
             scope: scope,
             format: format,
-            vocabulary: vocabulary,
+            vocabulary: targetVocabulary,
             sentences: sentences,
             categoryName: currentCategoryName
         ) else {

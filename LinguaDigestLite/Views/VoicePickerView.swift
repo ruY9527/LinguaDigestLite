@@ -21,30 +21,36 @@ struct VoicePickerView: View {
     var body: some View {
         List {
             ForEach(0..<voices.count, id: \.self) { index in
-                Button {
-                    // 持久化用户选择的发音人，重启后仍保持
-                    userSettings.readingSettings.voiceIdentifier = voices[index].voice?.identifier
-                } label: {
-                    HStack {
-                        Text(voices[index].name)
+                HStack {
+                    Button {
+                        // 持久化用户选择的发音人，重启后仍保持
+                        userSettings.readingSettings.voiceIdentifier = voices[index].voice?.identifier
+                    } label: {
+                        HStack {
+                            Text(voices[index].name)
+                                .foregroundColor(.primary)
 
-                        Spacer()
+                            Spacer()
 
-                        if voices[index].voice?.identifier == selectedIdentifier {
-                            Image(systemName: "checkmark")
-                                .foregroundColor(.blue)
+                            if voices[index].voice?.identifier == selectedIdentifier {
+                                Image(systemName: "checkmark")
+                                    .foregroundColor(.blue)
+                            }
                         }
-
-                        // 试听按钮
-                        Button {
-                            SpeechService.shared.speakWord("Hello", voice: voices[index].voice)
-                        } label: {
-                            Image(systemName: "speaker.wave.3")
-                                .foregroundColor(.blue)
-                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+
+                    // 试听按钮（与选中按钮同级，避免 SwiftUI Button 嵌套导致点击冲突）
+                    Button {
+                        SpeechService.shared.speakWord("Hello", voice: voices[index].voice)
+                    } label: {
+                        Image(systemName: "speaker.wave.3")
+                            .foregroundColor(.blue)
+                            .padding(.leading, 8)
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.plain)
             }
         }
         .navigationTitle(L("nav.selectVoice"))

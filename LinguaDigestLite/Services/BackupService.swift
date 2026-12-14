@@ -57,8 +57,9 @@ final class BackupService {
     func exportBackup() -> Result<URL, BackupError> {
         let fm = FileManager.default
         let stamp = Self.stampFormatter.string(from: Date())
+        let suffix = UUID().uuidString.prefix(8)
         let workDir = fm.temporaryDirectory.appendingPathComponent(
-            "linguadigest-backup-\(stamp)", isDirectory: true
+            "linguadigest-backup-\(stamp)-\(suffix)", isDirectory: true
         )
         do {
             try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
@@ -66,6 +67,7 @@ final class BackupService {
                 return .failure(.exportFailed(L("backup.error.dbUnavailable")))
             }
             let dbCopyPath = workDir.appendingPathComponent("linguadigest.sqlite").path
+            defer { try? fm.removeItem(atPath: dbCopyPath) }
             try db.backup(to: dbCopyPath)
             guard let dbData = try? Data(contentsOf: URL(fileURLWithPath: dbCopyPath)) else {
                 return .failure(.exportFailed(L("backup.error.readDb")))
@@ -105,6 +107,7 @@ final class BackupService {
             let workDir = fm.temporaryDirectory.appendingPathComponent(
                 "linguadigest-restore-\(UUID().uuidString)", isDirectory: true
             )
+            defer { try? fm.removeItem(at: workDir) }
             try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
             let snapshotPath = workDir.appendingPathComponent("restored.sqlite").path
             try dbData.write(to: URL(fileURLWithPath: snapshotPath), options: .atomic)
@@ -114,6 +117,8 @@ final class BackupService {
             try dbManager.replaceDatabase(with: snapshotPath)
             settings.readingSettings = payload.readingSettings
             settings.reminderSettings = payload.reminderSettings
+            CloudSyncService.shared.resetSyncState()
+            WidgetSnapshotService.shared.refresh()
             NotificationCenter.default.post(name: .didRestoreBackup, object: nil)
             return nil
         } catch {

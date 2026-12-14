@@ -15,9 +15,12 @@ enum AIAnalysisKind: Identifiable {
 
     var id: String {
         switch self {
-        case .grammar: return "grammar"
-        case .word: return "word"
-        case .summary: return "summary"
+        case .grammar(let sentence, let context):
+            return "grammar-\(sentence.hashValue)-\(context?.hashValue ?? 0)"
+        case .word(let word, let sentence):
+            return "word-\(word)-\(sentence.hashValue)"
+        case .summary(let title, let content):
+            return "summary-\(title.hashValue)-\(content.count)"
         }
     }
 
@@ -35,9 +38,10 @@ struct AIAnalysisSheet: View {
     let kind: AIAnalysisKind
     var onCopyToNotes: ((String) -> Void)? = nil
 
-    @StateObject private var ai = AIService.shared
+    @ObservedObject private var ai = AIService.shared
     @Environment(\.dismiss) private var dismiss
     @State private var didStart = false
+    @State private var analysisTask: Task<Void, Never>?
 
     private var resultText: String {
         ai.streamedText
@@ -114,12 +118,17 @@ struct AIAnalysisSheet: View {
                     startAnalysis()
                 }
             }
-            .onDisappear { ai.cancel() }
+            .onDisappear {
+                analysisTask?.cancel()
+                ai.cancel()
+            }
         }
     }
 
     private func startAnalysis() {
-        Task {
+        analysisTask?.cancel()
+        ai.cancel()
+        analysisTask = Task {
             switch kind {
             case .grammar(let sentence, let context):
                 _ = await ai.analyzeGrammar(sentence: sentence, context: context)

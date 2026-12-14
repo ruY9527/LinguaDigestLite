@@ -115,9 +115,12 @@ extension Vocabulary {
                 interval = max(1, Int(round(Double(interval) * easeFactor)))
             }
 
-            // 掌握程度：答对一次不直接标记"已掌握"，需高质量且间隔达到 6 天。
+            // 掌握程度：首次答对至少进入 2（学习中）；间隔达到 6 天且评分 ≥ 4 时先进入 4（熟悉），
+            // 已熟悉后再次高质量答对升级到 5（已掌握），使 0~5 五级均可达。
             if q >= 4 && interval >= 6 {
-                masteredLevel = min(5, max(masteredLevel, 4))
+                masteredLevel = masteredLevel >= 4 ? 5 : 4
+            } else if q >= 4 {
+                masteredLevel = min(4, max(masteredLevel + 1, 2))
             } else {
                 masteredLevel = max(masteredLevel, 2)
             }

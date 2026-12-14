@@ -152,7 +152,7 @@ class FeedViewModel: ObservableObject {
         let refreshingIds = Set(feedsToRefresh.map(\.id))
 
         await MainActor.run {
-            refreshingFeedIds = refreshingIds
+            refreshingFeedIds.formUnion(refreshingIds)
             errorMessage = nil
             lastRefreshSummary = nil
         }
@@ -214,8 +214,8 @@ class FeedViewModel: ObservableObject {
         let finalFailedNames = failedNames
 
         await MainActor.run {
-            // P0-05: guarantee no feed is left spinning, even on early exit.
-            refreshingFeedIds.removeAll()
+            // P0-05: 仅清理本次批量刷新的 feedId，不误伤并发运行中的单源刷新。
+            refreshingFeedIds.subtract(refreshingIds)
             loadFeeds()
             loadRefreshLogs()
             lastRefreshHadFailure = finalFailureCount > 0
@@ -459,23 +459,25 @@ class FeedViewModel: ObservableObject {
             return OPMLImportResult(errorMessage: L("opml.empty"))
         }
 
-        let existingURLs = Set(databaseManager.fetchAllFeeds().map {
+        var existingURLs = Set(databaseManager.fetchAllFeeds().map {
             $0.feedUrl.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         })
         var imported = 0
         var skipped = 0
         for outline in result.outlines {
             let normalized = outline.xmlUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard normalized.lowercased().hasPrefix("http://") ||
-                  normalized.lowercased().hasPrefix("https://"),
+            let lowered = normalized.lowercased()
+            guard lowered.hasPrefix("http://") ||
+                  lowered.hasPrefix("https://"),
                   let parsed = URL(string: normalized), parsed.host != nil else {
                 skipped += 1
                 continue
             }
-            if existingURLs.contains(normalized.lowercased()) {
+            if existingURLs.contains(lowered) {
                 skipped += 1
                 continue
             }
+            existingURLs.insert(lowered)
             let feed = Feed(
                 title: outline.title.isEmpty ? (parsed.host ?? normalized) : outline.title,
                 link: normalized,

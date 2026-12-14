@@ -19,18 +19,27 @@ struct IPadArticleSplitView: View {
     @Binding var selectedFeedFilterId: UUID?
 
     @State private var selectedArticleId: UUID?
-    /// 传给阅读器的一次性定位目标；传入后清空，避免重复定位。
+    /// 当前详情栏展示的文章快照，避免在「未读」筛选下标已读后文章移出列表导致阅读器瞬间消失
+    @State private var activeArticle: Article?
+    /// 传给阅读器的定位目标（不参与 .id 拼接，避免清空时触发阅读器重建）
     @State private var detailTarget: ArticleNavigationTarget?
     @State private var searchText: String = ""
     /// P3-01: 导入本地文本 / Markdown / 剪贴板内容
     @State private var showingImportLocal: Bool = false
+    /// P1-04: 导入网页 URL 文章
+    @State private var showingImportURL: Bool = false
+    /// 收藏句跳转找不到原文章提示
+    @State private var showingMissingArticleAlert: Bool = false
 
     private var feedsById: [UUID: Feed] {
         Dictionary(uniqueKeysWithValues: feedViewModel.feeds.map { ($0.id, $0) })
     }
 
     private var selectedArticle: Article? {
-        articleViewModel.articles.first { $0.id == selectedArticleId }
+        if let activeArticle, activeArticle.id == selectedArticleId {
+            return activeArticle
+        }
+        return articleViewModel.articles.first { $0.id == selectedArticleId } ?? activeArticle
     }
 
     var body: some View {
@@ -40,11 +49,28 @@ struct IPadArticleSplitView: View {
             detailPane
         }
         .navigationSplitViewStyle(.balanced)
-        // 收藏句跳转：选中对应文章并把定位目标交给阅读器
+        // 侧边栏选中变化时同步 activeArticle 快照
+        .onChange(of: selectedArticleId) { newId in
+            guard let newId else { return }
+            if let found = articleViewModel.articles.first(where: { $0.id == newId }) {
+                activeArticle = found
+                if detailTarget?.articleId != newId {
+                    detailTarget = nil
+                }
+            }
+        }
+        // 收藏句跳转：选中对应文章（若不在当前筛选列表中则从数据库兜底读取）并把定位目标交给阅读器
         .onChange(of: navigationTarget) { target in
             guard let target else { return }
-            selectedArticleId = target.articleId
-            detailTarget = target
+            let resolved = articleViewModel.articles.first(where: { $0.id == target.articleId })
+                ?? DatabaseManager.shared.fetchArticle(by: target.articleId)
+            if let resolved {
+                activeArticle = resolved
+                selectedArticleId = resolved.id
+                detailTarget = target
+            } else {
+                showingMissingArticleAlert = true
+            }
             navigationTarget = nil
         }
         // RSS 源页跨 Tab 筛选
@@ -56,9 +82,21 @@ struct IPadArticleSplitView: View {
         // P3-01: 导入本地文本 / Markdown / 剪贴板，成功后在左栏选中并打开阅读器
         .sheet(isPresented: $showingImportLocal) {
             ImportLocalTextSheet(articleViewModel: articleViewModel) { article in
+                activeArticle = article
                 selectedArticleId = article.id
                 detailTarget = nil
             }
+        }
+        // P1-04: 导入网页 URL 文章
+        .sheet(isPresented: $showingImportURL) {
+            ImportArticleURLSheet(articleViewModel: articleViewModel) { article in
+                activeArticle = article
+                selectedArticleId = article.id
+                detailTarget = nil
+            }
+        }
+        .alert(L("alert.articleMissing"), isPresented: $showingMissingArticleAlert) {
+            Button(L("common.ok"), role: .cancel) {}
         }
     }
 
@@ -127,9 +165,16 @@ struct IPadArticleSplitView: View {
                         Label(L("filter.favorites"), systemImage: "star.fill")
                     }
                     Divider()
+                    Button { showingImportURL = true } label: {
+                        Label(L("webImport.title"), systemImage: "link.badge.plus")
+                    }
                     // P3-01: 导入本地文本 / Markdown / 剪贴板
                     Button { showingImportLocal = true } label: {
                         Label(L("localImport.action"), systemImage: "doc.text")
+                    }
+                    Divider()
+                    Button { articleViewModel.markAllAsRead() } label: {
+                        Label(L("action.markAllRead"), systemImage: "checkmark.circle")
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease.circle")
@@ -148,13 +193,15 @@ struct IPadArticleSplitView: View {
     @ViewBuilder
     private var detailPane: some View {
         if let article = selectedArticle {
-            ReaderView(article: article, navigationTarget: detailTarget)
-                .id(article.id.uuidString + "-" + (detailTarget?.id.uuidString ?? "none"))
-                .onAppear {
-                    articleViewModel.markAsRead(article)
-                    // 定位目标是一次性的：交给阅读器后立即清空，避免切换文章后重复定位
-                    detailTarget = nil
-                }
+            ReaderView(
+                article: article,
+                navigationTarget: detailTarget?.articleId == article.id ? detailTarget : nil,
+                embeddedInSplitView: true
+            )
+            .id(article.id)
+            .onAppear {
+                articleViewModel.markAsRead(article)
+            }
         } else {
             VStack(spacing: 12) {
                 Image(systemName: "sidebar.left")

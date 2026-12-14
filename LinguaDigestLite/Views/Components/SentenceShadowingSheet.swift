@@ -94,9 +94,9 @@ struct SentenceShadowingSheet: View {
 
     private var controlRow: some View {
         HStack(spacing: 20) {
-            // 听原声
+            // 听原声（传入当前句子触发 TTS 示范）
             Button {
-                recording.playOriginal()
+                recording.playDemo(sentence)
             } label: {
                 VStack(spacing: 6) {
                     Image(systemName: recording.isPlayingDemo ? "speaker.wave.3.fill" : "speaker.wave.2")

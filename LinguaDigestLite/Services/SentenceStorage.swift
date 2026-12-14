@@ -98,6 +98,12 @@ extension DatabaseManager {
     }
 
     func notifySentenceDidChange() {
-        NotificationCenter.default.post(name: .sentenceDidChange, object: nil)
+        if Thread.isMainThread {
+            NotificationCenter.default.post(name: .sentenceDidChange, object: nil)
+        } else {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .sentenceDidChange, object: nil)
+            }
+        }
     }
 }

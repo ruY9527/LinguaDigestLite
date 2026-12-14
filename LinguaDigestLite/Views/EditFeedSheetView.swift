@@ -24,7 +24,8 @@ struct EditFeedSheetView: View {
         self.viewModel = viewModel
         _title = State(initialValue: feed.title)
         _notes = State(initialValue: feed.notes ?? "")
-        _updateInterval = State(initialValue: feed.updateInterval)
+        let clampedInterval = Self.intervalOptions.contains(feed.updateInterval) ? feed.updateInterval : 60
+        _updateInterval = State(initialValue: clampedInterval)
     }
 
     private var lastError: RefreshLogEntry? {
@@ -79,9 +80,11 @@ struct EditFeedSheetView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(L("common.save")) {
+                        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
                         viewModel.updateFeed(
-                            title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? feed.title : title,
-                            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes,
+                            title: trimmedTitle.isEmpty ? feed.title : trimmedTitle,
+                            notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                             updateInterval: updateInterval,
                             for: feed
                         )

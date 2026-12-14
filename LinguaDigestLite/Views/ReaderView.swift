@@ -16,6 +16,8 @@ struct ReaderView: View {
     let article: Article
     /// P0-04: 收藏句跳转原文的定位目标（可选；普通打开文章时为 nil）
     let navigationTarget: ArticleNavigationTarget?
+    /// 是否嵌入在 iPad NavigationSplitView 详情栏（隐藏左侧关闭按钮）
+    var embeddedInSplitView: Bool = false
 
     @StateObject private var viewModel: ReaderViewModel
     @StateObject private var textTranslationViewModel = TextTranslationViewModel()
@@ -33,6 +35,9 @@ struct ReaderView: View {
     @State private var showingRestoreHint = false
     @State private var restoredProgress: Int = 0
     @State private var scrollToTopRequest: Int = 0
+    /// P0-03/P0-04: 朗读跟随或收藏句跳转的比例滚动请求（使用 ScrollViewProxy 真实驱动滚动）
+    @State private var scrollFractionRequestID: Int = 0
+    @State private var requestedScrollFraction: CGFloat = 0
     /// P0-03: 朗读倍速（0.75/1.0/1.25/1.5）
     @State private var speechRateMultiplier: Double = 1.0
     /// P0-04: 原文定位高亮文本（2.5 秒后渐隐）
@@ -49,9 +54,15 @@ struct ReaderView: View {
     /// P1-03: 是否配置了 AI Key
     private var aiConfigured: Bool { AISettingsStore.shared.isConfigured }
 
-    init(article: Article, navigationTarget: ArticleNavigationTarget? = nil) {
+    /// 是否为外部网页链接（local:// 本地导入文章不展示浏览器/复制链接项）
+    private var hasExternalLink: Bool {
+        !article.link.hasPrefix("local://") && URL(string: article.link)?.scheme?.lowercased().hasPrefix("http") == true
+    }
+
+    init(article: Article, navigationTarget: ArticleNavigationTarget? = nil, embeddedInSplitView: Bool = false) {
         self.article = article
         self.navigationTarget = navigationTarget
+        self.embeddedInSplitView = embeddedInSplitView
         self._viewModel = StateObject(wrappedValue: ReaderViewModel(article: article))
     }
 
@@ -118,10 +129,12 @@ struct ReaderView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button(L("common.close")) {
-                        viewModel.markAsRead()
-                        dismiss()
+                if !embeddedInSplitView {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button(L("common.close")) {
+                            viewModel.markAsRead()
+                            dismiss()
+                        }
                     }
                 }
 
@@ -172,16 +185,18 @@ struct ReaderView: View {
                             Label(L("action.share"), systemImage: "square.and.arrow.up")
                         }
 
-                        Button {
-                            openInBrowser()
-                        } label: {
-                            Label(L("action.openInBrowser"), systemImage: "safari")
-                        }
+                        if hasExternalLink {
+                            Button {
+                                openInBrowser()
+                            } label: {
+                                Label(L("action.openInBrowser"), systemImage: "safari")
+                            }
 
-                        Button {
-                            copyLink()
-                        } label: {
-                            Label(L("action.copyLink"), systemImage: "link")
+                            Button {
+                                copyLink()
+                            } label: {
+                                Label(L("action.copyLink"), systemImage: "link")
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -195,6 +210,7 @@ struct ReaderView: View {
             }
             .onDisappear {
                 viewModel.stopSpeaking()
+                viewModel.cancelBackgroundTasks()
                 // P0-02: 离开时强制保存最终进度
                 progressSaveTask?.cancel()
                 saveCurrentProgress()
@@ -206,6 +222,12 @@ struct ReaderView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 // P1-02: 切后台时结束当前会话，避免虚增时长
                 recordReadingSessionIfNeeded()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                // P1-02: 回到前台时恢复阅读计时
+                if readingSessionStart == nil {
+                    readingSessionStart = Date()
+                }
             }
             .sheet(isPresented: $viewModel.showingSystemDictionarySheet, onDismiss: {
                 viewModel.closeWordDefinition()
@@ -334,21 +356,25 @@ struct ReaderView: View {
                                 )
                             }
                         )
-                        // P0-02: 内容加载完成后恢复上次阅读位置
-                        .onChange(of: viewModel.isLoadingContent) { loading in
-                            if !loading {
-                                // P0-04: 收藏句跳转优先，其次才恢复上次阅读位置
-                                if navigationTarget?.highlightText != nil {
-                                    applyNavigationTargetIfNeeded()
-                                } else {
-                                    restorePositionIfNeeded(proxy: proxy)
-                                }
+                        // P0-02/P0-04: 内容分支挂载即已完成加载，立即恢复阅读位置或高亮跳转目标
+                        .onAppear {
+                            if navigationTarget?.highlightText != nil {
+                                applyNavigationTargetIfNeeded()
+                            } else {
+                                restorePositionIfNeeded(proxy: proxy)
                             }
                         }
                         // P0-02: 回到顶部请求
                         .onChange(of: scrollToTopRequest) { _ in
                             withAnimation {
                                 proxy.scrollTo("contentRoot", anchor: .top)
+                            }
+                        }
+                        // P0-03/P0-04: 朗读跟随 / 收藏句跳转，使用 ScrollViewProxy 真正驱动滚动
+                        .onChange(of: scrollFractionRequestID) { _ in
+                            let clamped = min(0.95, max(0.0, requestedScrollFraction))
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                proxy.scrollTo("articleBodyCard", anchor: UnitPoint(x: 0.5, y: clamped))
                             }
                         }
                     }
@@ -378,7 +404,7 @@ struct ReaderView: View {
 
             HStack(spacing: 10) {
                 ReaderMetaPill(icon: "clock", text: String(format: L("meta.readTime"), viewModel.estimatedReadingMinutes))
-                ReaderMetaPill(icon: "text.justify", text: String(format: L("vocab.countSuffix"), viewModel.content.split(whereSeparator: \.isWhitespace).count))
+                ReaderMetaPill(icon: "text.justify", text: String(format: L("vocab.countSuffix"), viewModel.wordCount))
                 // P0-01：分析完成后展示生词率 / 难度胶囊
                 if let stats = viewModel.difficultyStats {
                     ReaderMetaPill(
@@ -463,9 +489,8 @@ struct ReaderView: View {
                 viewModel.saveSentence(text, paragraphIndex: paragraphIndex, range: range)
             },
             onSpeakFromSentence: { range in
-                // 把选中句首字符偏移换算为朗读句索引（朗读 range 与正文拼接文本一致）
-                let index = viewModel.sentenceIndex(for: range.location)
-                viewModel.speakFromSentence(index)
+                // 先确保分句列表已建立，再按 UTF-16 偏移定位到对应句子起播
+                viewModel.speakFromCharacterOffset(range.location)
             },
             onAnalyzeSentence: { text, _ in
                 if aiConfigured {
@@ -622,8 +647,11 @@ struct ReaderView: View {
 
                             Divider()
 
-                            // 释义内容
-                            wordDefinitions(word)
+                            // 释义内容（限高可滚动，防止多义词在小屏溢出裁切）
+                            ScrollView {
+                                wordDefinitions(word)
+                            }
+                            .frame(maxHeight: min(geometry.size.height * 0.42, 320))
 
                             Divider()
 
@@ -956,36 +984,29 @@ struct ReaderView: View {
         viewModel.lookupWord(word, near: characterIndex)
     }
 
-    /// P0-03: 当前朗读句在正文中的相对位置 → 外层 ScrollView 自动滚动（仅朗读中）
+    /// P0-03: 当前朗读句在正文中的相对位置 → 通过 ScrollViewProxy 驱动自动滚动（不修改 scrollOffset）
     private func handleSpeakingScroll(fraction: CGFloat) {
         guard viewModel.isSpeaking else { return }
-        let scrollable = max(contentHeight - viewportHeight, 0)
-        guard scrollable > 0 else { return }
-        let targetOffset = CGFloat(-1) * fraction * scrollable
-        withAnimation(.easeInOut(duration: 0.25)) {
-            scrollOffset = targetOffset
-        }
+        requestedScrollFraction = fraction
+        scrollFractionRequestID &+= 1
     }
 
     // MARK: - P0-02 阅读进度追踪与断点续读
 
-    /// P0-04: 收藏句跳转原文的临时高亮范围（相对渲染文本/拼接文本的 UTF-16 偏移）
+    /// P0-04: 收藏句跳转原文的临时高亮范围（复用缓存的 composedContent）
     private var targetHighlightRange: NSRange? {
         guard let text = targetHighlightText, !text.isEmpty else { return nil }
-        let composed = TextHighlightAnalyzer.composedText(from: viewModel.content)
-        guard let swiftRange = composed.range(of: text, options: [.caseInsensitive]) else { return nil }
+        let composed = viewModel.composedContent
+        guard !composed.isEmpty,
+              let swiftRange = composed.range(of: text, options: [.caseInsensitive]) else { return nil }
         return NSRange(swiftRange, in: composed)
     }
 
-    /// P0-04: 收到目标句在正文中的相对位置 → 精确定位滚动（只在目标高亮期间生效）
+    /// P0-04: 收到目标句在正文中的相对位置 → 通过 ScrollViewProxy 精确定位滚动
     private func handleTargetHighlightFraction(_ fraction: CGFloat) {
         guard targetHighlightText != nil else { return }
-        let scrollable = max(contentHeight - viewportHeight, 0)
-        guard scrollable > 0 else { return }
-        let targetOffset = CGFloat(-1) * fraction * scrollable
-        withAnimation(.easeInOut(duration: 0.3)) {
-            scrollOffset = targetOffset
-        }
+        requestedScrollFraction = fraction
+        scrollFractionRequestID &+= 1
     }
 
     /// P0-04: 应用收藏句定位并启动 2.5 秒后渐隐
@@ -1067,12 +1088,12 @@ struct ReaderView: View {
         restoredProgress = Int((savedProgress * 100).rounded())
         lastSavedProgress = savedProgress
 
-        // 等待正文布局完成后，按锚点定位到正文区域（生词高亮/段落均在正文卡内）。
-        // ScrollViewProxy 只支持按视图锚点滚动，这里用正文卡作为恢复落点。
+        // 等待正文布局完成后，按保存的百分比锚点滚动到上次阅读位置。
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 150_000_000)
+            let anchorY = min(0.95, max(0.0, CGFloat(savedProgress)))
             withAnimation {
-                proxy.scrollTo("articleBodyCard", anchor: .top)
+                proxy.scrollTo("articleBodyCard", anchor: UnitPoint(x: 0.5, y: anchorY))
             }
             showingRestoreHint = true
         }
@@ -1080,9 +1101,9 @@ struct ReaderView: View {
 
     /// 分享文章
     private func shareArticle() {
-        // P0-08: 非法链接不再强制解包，回退为分享纯文本标题。
+        // P0-08: 非法链接或 local:// 内部链接回退为分享纯文本标题与正文节选。
         var items: [Any] = [article.title]
-        if let url = URL(string: article.link) {
+        if hasExternalLink, let url = URL(string: article.link) {
             items.insert(url, at: 0)
         }
         // P1-08: 用最顶层控制器弹出，避免被当前 Sheet 遮挡导致静默失败；iPad 自动配置 Popover

@@ -262,23 +262,42 @@ class DatabaseManager {
         let fm = FileManager.default
         let backupPath = dbPath + ".bak"
 
+        func removeSQLiteFiles(at basePath: String) {
+            for suffix in ["", "-wal", "-shm"] {
+                let path = basePath + suffix
+                if fm.fileExists(atPath: path) {
+                    try? fm.removeItem(atPath: path)
+                }
+            }
+        }
+
+        // 0. 清理上次可能遗留的 .bak 文件，避免 VACUUM INTO 失败
+        removeSQLiteFiles(at: backupPath)
+
         // 1. Hot-backup the current database before touching anything.
         try db?.backup(to: backupPath)
         // 2. Drop the current handle so the file is no longer open.
         db = nil
 
         do {
-            try fm.removeItem(atPath: dbPath)
+            // 同时清理旧库的 -wal / -shm 伴随文件，防止旧 WAL 重放破坏恢复后的数据库
+            removeSQLiteFiles(at: dbPath)
+            // 清理快照校验时可能产生的 -wal / -shm
+            try? fm.removeItem(atPath: snapshotPath + "-wal")
+            try? fm.removeItem(atPath: snapshotPath + "-shm")
+
             try fm.moveItem(atPath: snapshotPath, toPath: dbPath)
             db = try SQLiteHelper(path: dbPath)
             try createTables()
+            ensureVocabularyCategoryIdsColumn()
+            ensureCloudSyncSchema()
             sanitizeLiteralNilValues()
             syncBuiltInFeeds()
             // Restore succeeded; the rollback copy is no longer needed.
-            try? fm.removeItem(atPath: backupPath)
+            removeSQLiteFiles(at: backupPath)
         } catch {
             // Roll back to the pre-restore hot backup.
-            try? fm.removeItem(atPath: dbPath)
+            removeSQLiteFiles(at: dbPath)
             if fm.fileExists(atPath: backupPath) {
                 try? fm.moveItem(atPath: backupPath, toPath: dbPath)
             }
@@ -327,10 +346,12 @@ class DatabaseManager {
         // rolls back everything instead of leaving a half-migrated database.
         try db?.inTransaction {
             // Migrate feeds
+            var migratedFeedIds = Set<UUID>()
             if let data = defaults.data(forKey: "linguadigest_feeds"),
                let feeds = try? JSONDecoder().decode([Feed].self, from: data) {
                 for feed in feeds {
                     try insertFeed(feed)
+                    migratedFeedIds.insert(feed.id)
                 }
                 print("  ✅ Migrated \(feeds.count) feeds")
             }
@@ -344,14 +365,19 @@ class DatabaseManager {
             if let data = defaults.data(forKey: "linguadigest_favorite_articles"),
                let favorites = try? JSONDecoder().decode([Article].self, from: data) {
                 for fav in favorites {
-                    if !allArticles.contains(where: { $0.id == fav.id }) {
+                    if let idx = allArticles.firstIndex(where: { $0.id == fav.id }) {
+                        allArticles[idx].isFavorite = true
+                    } else {
                         var restored = fav
                         restored.isFavorite = true
                         allArticles.insert(restored, at: 0)
                     }
                 }
             }
-            for article in allArticles {
+            for var article in allArticles {
+                if let fid = article.feedId, !migratedFeedIds.contains(fid) {
+                    article.feedId = nil
+                }
                 try insertArticle(article)
             }
             print("  ✅ Migrated \(allArticles.count) articles")

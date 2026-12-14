@@ -310,12 +310,13 @@ class DictionaryImportService: NSObject, ObservableObject {
             return []
         }
         
-        // 解析标题行
-        let headerLine = lines[0].split(separator: ",")
+        // 解析标题行（使用 parseCSVLine 兼容引号字段，并剥离 Excel UTF-8 BOM）
+        let rawHeader = String(lines[0]).replacingOccurrences(of: "\u{FEFF}", with: "")
+        let headerLine = parseCSVLine(rawHeader)
         var headerMap: [String: Int] = [:]
         
         for (index, header) in headerLine.enumerated() {
-            let cleanHeader = String(header).trimmingCharacters(in: .whitespaces).lowercased()
+            let cleanHeader = header.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             headerMap[cleanHeader] = index
         }
         
@@ -484,18 +485,26 @@ class DictionaryImportService: NSObject, ObservableObject {
         let errors: [String] = []
         
         let total = entries.count
+        let progressStep = max(1, total / 50)
         
         for (index, entry) in entries.enumerated() {
-            // 更新进度
-            DispatchQueue.main.async {
-                self.importProgress = Double(index + 1) / Double(total)
-                self.importStatus = String(format: L("import.status.importing"), index + 1, total, entry.word)
+            // 节流更新进度，避免万级词条向主线程派发上万次 UI 更新
+            if index == 0 || index == total - 1 || index % progressStep == 0 {
+                DispatchQueue.main.async {
+                    self.importProgress = Double(index + 1) / Double(total)
+                    self.importStatus = String(format: L("import.status.importing"), index + 1, total, entry.word)
+                }
             }
             
-            let cleanWord = entry.word.lowercased().trimmingCharacters(in: .whitespaces)
+            let cleanWord = entry.word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
             
-            // 检查是否已存在（P2 收尾：去掉 existingDef! 强制解包）
-            if let existingDef = dictionaryService.getDefinition(for: cleanWord) {
+            // 检查是否已存在于自定义词典（仅匹配自定义词典或精确命中，避免 .addOnly 被 ECDICT 全部跳过）
+            let existingCustomEntries = DictionaryDatabaseManager.shared.getCustomEntries().filter {
+                $0.word.lowercased() == cleanWord
+            }
+            let existingDef: String? = existingCustomEntries.first?.definition
+                ?? (mode == .addOnly ? nil : dictionaryService.getDefinition(for: cleanWord))
+            if let existingDef {
                 switch mode {
                 case .enhance:
                     // 合并释义
@@ -539,11 +548,15 @@ class DictionaryImportService: NSObject, ObservableObject {
         )
     }
     
-    /// 合并释义
+    /// 合并释义（同时兼容全角"；"与半角";"分隔符，避免去重失效）
     private func mergeDefinitions(existing: String, new: String) -> String {
-        // 使用分号分隔多个释义
-        let existingDefs = existing.split(separator: ";").map { String($0).trimmingCharacters(in: .whitespaces) }
-        let newDefs = new.split(separator: ";").map { String($0).trimmingCharacters(in: .whitespaces) }
+        let separators = CharacterSet(charactersIn: ";；")
+        let existingDefs = existing.components(separatedBy: separators)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let newDefs = new.components(separatedBy: separators)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         
         var allDefs = existingDefs
         
@@ -553,7 +566,7 @@ class DictionaryImportService: NSObject, ObservableObject {
             }
         }
         
-        return allDefs.joined(separator: "; ")
+        return allDefs.joined(separator: "；")
     }
     
     /// 添加新词条到内置词典

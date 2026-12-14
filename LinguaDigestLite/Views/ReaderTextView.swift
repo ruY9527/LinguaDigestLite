@@ -18,16 +18,13 @@ final class ReaderTextView: UITextView {
     /// P2-04: 长按句子菜单「跟读练习」
     var onShadowSentence: ((String) -> Void)?
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        UIMenuController.shared.menuItems = [
-            UIMenuItem(title: L("action.translateSentence"), action: #selector(translateSelectedText(_:))),
-            UIMenuItem(title: L("action.save"), action: #selector(saveSelectedSentence(_:))),
-            UIMenuItem(title: L("action.speakFromHere"), action: #selector(speakFromSelectedSentence(_:))),
-            UIMenuItem(title: L("ai.action.analyzeSentence"), action: #selector(analyzeSelectedSentence(_:))),
-            UIMenuItem(title: L("shadow.action.practice"), action: #selector(shadowSelectedSentence(_:))),
-            UIMenuItem(title: L("action.clearSelection"), action: #selector(clearTextSelection(_:)))
-        ]
+    /// 安全提取当前选区文本，防止正文更新过程中 selectedRange 越界导致 NSRangeException
+    private func safeSelectedText() -> (text: String, range: NSRange)? {
+        let range = selectedRange
+        guard range.location >= 0, range.length > 0 else { return nil }
+        let source = (attributedText?.string ?? text ?? "") as NSString
+        guard range.location + range.length <= source.length else { return nil }
+        return (source.substring(with: range), range)
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -132,53 +129,41 @@ final class ReaderTextView: UITextView {
     }
 
     @objc func translateSelectedText(_ sender: Any?) {
-        guard selectedRange.length > 0 else { return }
-
-        let sourceText = attributedText?.string ?? text ?? ""
-        let selectedText = (sourceText as NSString).substring(with: selectedRange)
-        onTranslateSelectedText?(selectedText, selectedRange)
+        guard let selection = safeSelectedText() else { return }
+        onTranslateSelectedText?(selection.text, selection.range)
     }
 
     @objc func saveSelectedSentence(_ sender: Any?) {
-        guard selectedRange.length > 0 else { return }
-        let sourceText = attributedText?.string ?? text ?? ""
-        let selectedText = (sourceText as NSString).substring(with: selectedRange)
-        onSaveSentence?(selectedText, selectedRange)
+        guard let selection = safeSelectedText() else { return }
+        onSaveSentence?(selection.text, selection.range)
     }
 
     /// P0-03: 从选中句子开始朗读（把选中段的首字符偏移回传给 Coordinator）
     @objc func speakFromSelectedSentence(_ sender: Any?) {
-        guard selectedRange.length > 0 else { return }
-        onSpeakFromSentence?(selectedRange)
+        guard let selection = safeSelectedText() else { return }
+        onSpeakFromSentence?(selection.range)
     }
 
     /// P1-03: AI 语法解析选中句子
     @objc func analyzeSelectedSentence(_ sender: Any?) {
-        guard selectedRange.length > 0 else { return }
-        let sourceText = attributedText?.string ?? text ?? ""
-        let selectedText = (sourceText as NSString).substring(with: selectedRange)
-        onAnalyzeSentence?(selectedText, selectedRange)
+        guard let selection = safeSelectedText() else { return }
+        onAnalyzeSentence?(selection.text, selection.range)
     }
 
     /// P2-04: 跟读练习选中句子
     @objc func shadowSelectedSentence(_ sender: Any?) {
-        guard selectedRange.length > 0 else { return }
-        let sourceText = attributedText?.string ?? text ?? ""
-        let selectedText = (sourceText as NSString).substring(with: selectedRange)
-        onShadowSentence?(selectedText)
+        guard let selection = safeSelectedText() else { return }
+        onShadowSentence?(selection.text)
     }
 
     @objc func clearTextSelection(_ sender: Any?) {
         selectedRange = NSRange(location: 0, length: 0)
         resignFirstResponder()
-        UIMenuController.shared.hideMenu()
     }
 
     func copyAndClearSelection() {
-        guard selectedRange.length > 0 else { return }
-        let sourceText = attributedText?.string ?? text ?? ""
-        let selectedText = (sourceText as NSString).substring(with: selectedRange)
-        UIPasteboard.general.string = selectedText
+        guard let selection = safeSelectedText() else { return }
+        UIPasteboard.general.string = selection.text
         // 延迟到下一个 run loop 执行，避免系统在 action 结束后恢复选区
         DispatchQueue.main.async { [weak self] in
             self?.selectedRange = NSRange(location: 0, length: 0)

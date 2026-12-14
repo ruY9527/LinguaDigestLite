@@ -15,9 +15,6 @@ struct SettingsView: View {
     @ObservedObject var speechService = SpeechService.shared
     @ObservedObject var importService = DictionaryImportService.shared
 
-    @State private var showingFontPicker: Bool = false
-    @State private var showingThemePicker: Bool = false
-
     // 词典导入相关状态
     @State private var showingDictionaryImport: Bool = false
     @State private var showingImportFormatGuide: Bool = false
@@ -547,7 +544,7 @@ struct SettingsView: View {
                     .foregroundColor(.secondary)
             }
 
-            Link(destination: URL(string: "https://github.com")!) {
+            Link(destination: URL(string: "https://github.com/ruY9527/LinguaDigestLite")!) {
                 HStack {
                     Text("GitHub")
                     Spacer()

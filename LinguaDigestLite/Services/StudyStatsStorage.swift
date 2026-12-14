@@ -11,6 +11,7 @@ import Foundation
 final class StudyStatsStorage {
     static let shared = StudyStatsStorage()
     private let databaseManager = DatabaseManager.shared
+    private let formatterLock = NSLock()
     private let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
@@ -21,7 +22,9 @@ final class StudyStatsStorage {
     private init() {}
 
     private func dateKey(for date: Date) -> String {
-        dateFormatter.string(from: date)
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return dateFormatter.string(from: date)
     }
 
     // MARK: - 写入
@@ -81,11 +84,16 @@ final class StudyStatsStorage {
         var result: [DayStudyStats] = []
         guard let db = databaseManager.db else { return [] }
 
+        let startDate = calendar.date(byAdding: .day, value: -(max(days, 1) - 1), to: today) ?? today
+        let startKey = dateKey(for: startDate)
+
         let readingRows = (try? db.query(
-            "SELECT dateKey, SUM(durationSeconds) AS secs, SUM(wordsRead) AS words FROM reading_sessions GROUP BY dateKey"
+            "SELECT dateKey, SUM(durationSeconds) AS secs, SUM(wordsRead) AS words FROM reading_sessions WHERE dateKey >= ? GROUP BY dateKey",
+            params: [startKey]
         )) ?? []
         let reviewRows = (try? db.query(
-            "SELECT dateKey, COUNT(*) AS cnt FROM review_logs GROUP BY dateKey"
+            "SELECT dateKey, COUNT(*) AS cnt FROM review_logs WHERE dateKey >= ? GROUP BY dateKey",
+            params: [startKey]
         )) ?? []
 
         var readingMap: [String: (secs: Int, words: Int)] = [:]
@@ -138,17 +146,22 @@ final class StudyStatsStorage {
         return streak
     }
 
-    /// 汇总统计（阅读总量、复习总量、词汇掌握度分布）
+    /// 汇总统计（全历史阅读总量、复习总量、文章数与词汇掌握度分布，口径统一）
     func aggregateStats(vocabulary: [Vocabulary]) -> StudyStats {
-        let daily = dailyStats(lastDays: 60)
-        let totalSecs = daily.reduce(0) { $0 + $1.readingSeconds }
-        let totalWords = daily.reduce(0) { $0 + $1.wordsRead }
-        let totalReviews = daily.reduce(0) { $0 + $1.reviewCount }
-
+        var totalSecs = 0
+        var totalWords = 0
+        var totalReviews = 0
         var articles = 0
-        if let rows = try? databaseManager.db?.query("SELECT COUNT(DISTINCT articleId) AS cnt FROM reading_sessions WHERE articleId IS NOT NULL"),
+
+        if let rows = try? databaseManager.db?.query("SELECT COALESCE(SUM(durationSeconds), 0) AS secs, COALESCE(SUM(wordsRead), 0) AS words, COUNT(DISTINCT articleId) AS cnt FROM reading_sessions"),
+           let row = rows.first {
+            totalSecs = (row["secs"] as? Int64).map(Int.init) ?? 0
+            totalWords = (row["words"] as? Int64).map(Int.init) ?? 0
+            articles = (row["cnt"] as? Int64).map(Int.init) ?? 0
+        }
+        if let rows = try? databaseManager.db?.query("SELECT COUNT(*) AS cnt FROM review_logs"),
            let cnt = rows.first?["cnt"] as? Int64 {
-            articles = Int(cnt)
+            totalReviews = Int(cnt)
         }
 
         var unlearned = 0, learning = 0, familiar = 0, mastered = 0

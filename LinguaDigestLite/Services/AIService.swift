@@ -53,6 +53,7 @@ final class AIService: ObservableObject {
     // MARK: - 测试连接
 
     func testConnection() async -> Bool {
+        errorMessage = nil
         let settings = AISettingsStore.shared.settings
         let key = KeychainHelper.shared.read(forKey: "ai.api.key")
         guard !key.isEmpty else {
@@ -63,7 +64,10 @@ final class AIService: ObservableObject {
             let request = try makeTestRequest(settings: settings, key: key)
             let (_, response) = try await session.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if code == 200 { return true }
+            if code == 200 {
+                errorMessage = nil
+                return true
+            }
             throw AIError.http(code)
         } catch let e as AIError {
             errorMessage = e.errorDescription
@@ -136,6 +140,12 @@ final class AIService: ObservableObject {
                 if payload == "[DONE]" { break }
                 guard let data = payload.data(using: .utf8),
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                if settings.provider == .anthropic,
+                   let type = json["type"] as? String, type == "error",
+                   let errObj = json["error"] as? [String: Any],
+                   let msg = errObj["message"] as? String {
+                    throw AIError.network(msg)
+                }
                 let piece = extractDelta(json, provider: settings.provider)
                 if !piece.isEmpty {
                     accumulated += piece
@@ -143,6 +153,10 @@ final class AIService: ObservableObject {
                 }
             }
             return accumulated
+        } catch is CancellationError {
+            return nil
+        } catch let urlErr as URLError where urlErr.code == .cancelled {
+            return nil
         } catch let e as AIError {
             if generation == myGen { errorMessage = e.errorDescription }
             return nil
@@ -152,10 +166,23 @@ final class AIService: ObservableObject {
         }
     }
 
+    /// 校验 AI 接口地址：仅允许 https://（本地调试放行 localhost / 127.0.0.1），避免 API Key 明文传输
+    private func validatedBaseURL(_ raw: String) throws -> URL {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else {
+            throw AIError.parse
+        }
+        let isLocal = host == "localhost" || host == "127.0.0.1"
+        guard scheme == "https" || (scheme == "http" && isLocal) else {
+            throw AIError.parse
+        }
+        return url
+    }
+
     // MARK: - 请求构造
 
     private func makeStreamRequest(settings: AISettings, key: String, system: String, user: String) throws -> URLRequest {
-        guard let url = URL(string: settings.baseURL) else { throw AIError.parse }
+        let url = try validatedBaseURL(settings.baseURL)
         switch settings.provider {
         case .openAICompatible:
             let endpoint = url.appendingPathComponent("chat/completions")
@@ -195,7 +222,7 @@ final class AIService: ObservableObject {
     }
 
     private func makeTestRequest(settings: AISettings, key: String) throws -> URLRequest {
-        guard let url = URL(string: settings.baseURL) else { throw AIError.parse }
+        let url = try validatedBaseURL(settings.baseURL)
         switch settings.provider {
         case .openAICompatible, .anthropic:
             var req = URLRequest(url: url.appendingPathComponent("models"))
@@ -213,7 +240,7 @@ final class AIService: ObservableObject {
     }
 
     private func makeDeeplRequest(text: String, settings: AISettings, key: String) throws -> URLRequest {
-        guard let url = URL(string: settings.baseURL) else { throw AIError.parse }
+        let url = try validatedBaseURL(settings.baseURL)
         var req = URLRequest(url: url.appendingPathComponent("translate"))
         req.httpMethod = "POST"
         req.setValue("DeepL-Auth-Key \(key)", forHTTPHeaderField: "Authorization")

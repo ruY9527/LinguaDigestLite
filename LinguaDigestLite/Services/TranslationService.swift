@@ -130,12 +130,9 @@ class TranslationService: NSObject {
     
     // MARK: - 检测翻译可用性
     
-    /// 检查系统翻译是否可用
+    /// 检查系统原生翻译是否可用（iOS 17.4+）
     func isSystemTranslationAvailable() -> Bool {
-        if #available(iOS 15.0, *) {
-            return true
-        }
-        return false
+        supportsNativeTranslationPresentation
     }
 
     /// iOS 17.4+ 支持 app 内系统翻译弹窗。

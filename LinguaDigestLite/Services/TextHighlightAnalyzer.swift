@@ -81,6 +81,7 @@ enum TextHighlightAnalyzer {
         let options: NLTagger.Options = [.omitPunctuation, .omitWhitespace, .omitOther, .joinNames]
 
         struct Candidate {
+            let surface: String
             let lemma: String
             let nsRange: NSRange
         }
@@ -108,7 +109,7 @@ enum TextHighlightAnalyzer {
             guard !lemma.isEmpty, !stopWords.contains(lemma) else { return true }
 
             let tokenNSRange = NSRange(tokenRange, in: displayText)
-            candidates.append(Candidate(lemma: lemma, nsRange: tokenNSRange))
+            candidates.append(Candidate(surface: surface.lowercased(), lemma: lemma, nsRange: tokenNSRange))
             return true
         }
 
@@ -134,7 +135,7 @@ enum TextHighlightAnalyzer {
         var savedHitSet = Set<String>()
 
         for candidate in candidates {
-            if savedWords.contains(candidate.lemma) {
+            if savedWords.contains(candidate.lemma) || savedWords.contains(candidate.surface) {
                 tokens.append(HighlightToken(range: candidate.nsRange, kind: .savedVocabulary))
                 savedHitSet.insert(candidate.lemma)
             } else if let info = levels[candidate.lemma], info.isAboveLevel(level) {

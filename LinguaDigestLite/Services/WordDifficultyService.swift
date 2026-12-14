@@ -34,7 +34,7 @@ struct WordDifficultyInfo {
     }
 
     /// 依据用户等级判断该词是否“超出已知范围”（需要高亮）。
-    /// 等级越高，已知词阈值越宽，高亮越少。
+    /// 严格保证单调性：等级越高，已知词集合严格扩大，高亮单调减少。
     func isAboveLevel(_ level: VocabularyLevel) -> Bool {
         switch level {
         case .beginner:
@@ -42,22 +42,23 @@ struct WordDifficultyInfo {
             return !(frequency(frq, within: 1000) || frequency(bnc, within: 1000))
 
         case .elementary:
-            // frq<=2000 或含中考 zk 视为已知
-            return !(frequency(frq, within: 2000) || hasTag(["zk"]))
+            // 包含 beginner + frq<=2000 或含中考 zk 视为已知
+            return !(frequency(frq, within: 2000) || frequency(bnc, within: 1000) || hasTag(["zk"]))
 
         case .intermediate:
-            // oxford==1 或 frq<=3500 或含 gk/cet4 视为已知
-            return !(oxford == 1 || frequency(frq, within: 3500) || hasTag(["gk", "cet4"]))
+            // 包含 elementary + oxford==1 或 frq<=3500 或含 zk/gk/cet4 视为已知
+            return !(oxford == 1 || frequency(frq, within: 3500) || frequency(bnc, within: 1000) || hasTag(["zk", "gk", "cet4"]))
 
         case .advanced:
-            // frq<=6000 或含 cet6 视为已知
-            return !(frequency(frq, within: 6000) || hasTag(["cet6"]))
+            // 包含 intermediate + frq<=6000 或含 zk/gk/cet4/cet6 视为已知
+            return !(oxford == 1 || frequency(frq, within: 6000) || frequency(bnc, within: 1000) || hasTag(["zk", "gk", "cet4", "cet6"]))
 
         case .expert:
-            // 仅高亮极低频词：frq>10000，或 collins<=1 且不在常规考纲词表
-            if frq > 10000 { return true }
-            let regular = hasTag(["zk", "gk", "cet4", "cet6", "ky"])
-            return collins <= 1 && !regular
+            // 包含 advanced + ky；仅高亮非常规考纲的极低频词
+            let knownByRegular = oxford == 1 || frequency(frq, within: 10000) || frequency(bnc, within: 1000)
+                || hasTag(["zk", "gk", "cet4", "cet6", "ky"])
+            if knownByRegular { return false }
+            return frq > 10000 || collins <= 1
         }
     }
 
@@ -85,6 +86,8 @@ final class WordDifficultyService {
     private var cachedUnmasteredWords: Set<String> = []
     /// 生词本缓存是否有效
     private var unmasteredWordsDirty = true
+    /// 生词本缓存代次，用于消除并发 invalidate 引起的 TOCTOU 竞态
+    private var unmasteredWordsGeneration: UInt64 = 0
 
     private init() {}
 
@@ -138,23 +141,29 @@ final class WordDifficultyService {
         cacheLock.lock()
         let dirty = unmasteredWordsDirty
         let cached = cachedUnmasteredWords
+        let gen = unmasteredWordsGeneration
         cacheLock.unlock()
         if !dirty { return cached }
 
+        guard let db = DatabaseManager.shared.db,
+              let rows = try? db.query(
+                "SELECT DISTINCT lower(word) AS word FROM vocabulary WHERE masteredLevel < 4"
+              ) else {
+            return cached
+        }
+
         var words: Set<String> = []
-        if let rows = try? DatabaseManager.shared.db?.query(
-            "SELECT DISTINCT lower(word) AS word FROM vocabulary WHERE masteredLevel < 4"
-        ) {
-            for row in rows {
-                if let word = row["word"] as? String, !word.isEmpty {
-                    words.insert(word.lowercased())
-                }
+        for row in rows {
+            if let word = row["word"] as? String, !word.isEmpty {
+                words.insert(word.lowercased())
             }
         }
 
         cacheLock.lock()
-        cachedUnmasteredWords = words
-        unmasteredWordsDirty = false
+        if unmasteredWordsGeneration == gen {
+            cachedUnmasteredWords = words
+            unmasteredWordsDirty = false
+        }
         cacheLock.unlock()
         return words
     }
@@ -162,6 +171,7 @@ final class WordDifficultyService {
     /// 生词本发生变化后调用，使未掌握词缓存失效并重新分析高亮。
     func invalidateSavedWords() {
         cacheLock.lock()
+        unmasteredWordsGeneration &+= 1
         unmasteredWordsDirty = true
         cacheLock.unlock()
     }

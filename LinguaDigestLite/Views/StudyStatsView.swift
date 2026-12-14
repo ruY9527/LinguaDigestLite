@@ -182,14 +182,22 @@ struct StudyStatsView: View {
         stats = StudyStatsStorage.shared.aggregateStats(vocabulary: vocabulary)
     }
 
-    private func shortDate(_ key: String) -> String {
+    private static let keyDateParser: DateFormatter = {
         let parser = DateFormatter()
         parser.dateFormat = "yyyy-MM-dd"
         parser.locale = Locale(identifier: "en_US_POSIX")
-        guard let d = parser.date(from: key) else { return key }
+        return parser
+    }()
+
+    private static let shortDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "M/d"
-        return f.string(from: d)
+        return f
+    }()
+
+    private func shortDate(_ key: String) -> String {
+        guard let d = Self.keyDateParser.date(from: key) else { return key }
+        return Self.shortDateFormatter.string(from: d)
     }
 
     private func formatDuration(_ seconds: Int) -> String {

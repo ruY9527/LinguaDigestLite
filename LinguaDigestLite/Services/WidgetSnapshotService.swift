@@ -43,12 +43,13 @@ final class WidgetSnapshotService {
     private static let snapshotFileName = "widget-snapshot.json"
 
     private let fileManager = FileManager.default
-    private let encoder: JSONEncoder = {
+
+    private static func makeEncoder() -> JSONEncoder {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .secondsSince1970
         e.outputFormatting = [.sortedKeys]
         return e
-    }()
+    }
 
     private init() {}
 
@@ -69,7 +70,7 @@ final class WidgetSnapshotService {
 
         let snapshot = buildSnapshot()
         do {
-            let data = try encoder.encode(snapshot)
+            let data = try Self.makeEncoder().encode(snapshot)
             try data.write(to: url, options: [.atomic])
         } catch {
             print("❌ WidgetSnapshotService.refresh write failed: \(error)")

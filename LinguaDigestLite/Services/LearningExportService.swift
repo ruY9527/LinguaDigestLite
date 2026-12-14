@@ -108,15 +108,23 @@ enum LearningExportService {
         var rows: [[String]] = []
 
         if scope != .allSentences {
+            let categoryNamesById = Dictionary(
+                uniqueKeysWithValues: DatabaseManager.shared.fetchAllCategories().map { ($0.id, $0.name) }
+            )
             for word in vocabulary {
-                let tags = word.categoryIds.map { $0.uuidString }.joined(separator: " ")
+                let tags = word.categoryIds
+                    .compactMap { categoryNamesById[$0] }
+                    .map { $0.replacingOccurrences(of: " ", with: "_") }
+                    .joined(separator: " ")
                 let definitions = groupedDefinitionText(word)
+                let chineseDef = (word.definition?.isEmpty == false) ? (word.definition ?? "") : definitions.chinese
+                let englishDef = (word.englishDefinition?.isEmpty == false) ? (word.englishDefinition ?? "") : definitions.english
                 let row = [
                     word.word,
                     word.phonetic ?? "",
                     word.partOfSpeech ?? "",
-                    word.definition ?? definitions.chinese,
-                    word.englishDefinition ?? definitions.english,
+                    chineseDef,
+                    englishDef,
                     word.contextSnippet ?? "",
                     tags
                 ]
@@ -197,7 +205,9 @@ enum LearningExportService {
             lines.append("## \(L("export.md.section.vocabulary"))")
             lines.append("")
             let grouped = Dictionary(grouping: vocabulary) { $0.articleId }
-            for (articleId, words) in grouped {
+            let sortedKeys = grouped.keys.sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
+            for articleId in sortedKeys {
+                let words = grouped[articleId] ?? []
                 if let articleId {
                     lines.append("### \(L("export.md.fromArticle")) \(articleId.uuidString.prefix(8))")
                 } else {
@@ -241,12 +251,16 @@ enum LearningExportService {
 
     // MARK: - Helpers
 
-    /// CSV/TSV 字段转义：分隔符、双引号、换行都要处理
+    /// CSV/TSV 字段转义：分隔符、制表符、双引号、换行及电子表格公式前缀都要处理
     private static func escape(_ value: String, separator: String, quote: Bool) -> String {
-        let normalized = value
+        var normalized = value
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+        if let first = normalized.first, ["=", "+", "-", "@"].contains(first) {
+            normalized = "'" + normalized
+        }
         guard quote else { return normalized }
         let doubled = normalized.replacingOccurrences(of: "\"", with: "\"\"")
         if doubled.contains(separator) || doubled.contains("\"") {
@@ -264,10 +278,15 @@ enum LearningExportService {
         return false
     }
 
-    private static var timestamp: String {
+    private static let timestampFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
-        return formatter.string(from: Date())
+        return formatter
+    }()
+
+    private static var timestamp: String {
+        timestampFormatter.string(from: Date())
     }
 
     private static func writeToTemp(content: String, fileName: String) -> URL? {

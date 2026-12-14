@@ -30,6 +30,8 @@ struct ArticleListView: View {
     @State private var showingImportURL: Bool = false
     /// P3-01: 导入本地文本 / Markdown / 剪贴板内容
     @State private var showingImportLocal: Bool = false
+    /// 导入完成后待打开的文章（等导入 sheet 完全关闭后再弹出阅读器，避免并发 sheet 竞态丢失）
+    @State private var pendingImportedArticle: Article? = nil
 
     /// P2-02: Feed 字典，O(1) 查找文章所属源；清理未使用的 sourceInfoPosition
     private var feedsById: [UUID: Feed] {
@@ -73,20 +75,30 @@ struct ArticleListView: View {
                     ReaderView(article: article, navigationTarget: readerTarget)
                 }
             }
-            // P1-04: 导入网页文章，成功后立即打开阅读器
-            .sheet(isPresented: $showingImportURL) {
-                ImportArticleURLSheet(articleViewModel: viewModel) { article in
+            // P1-04: 导入网页文章，待导入弹窗关闭后再打开阅读器避免 sheet 竞态
+            .sheet(isPresented: $showingImportURL, onDismiss: {
+                if let article = pendingImportedArticle {
+                    pendingImportedArticle = nil
                     selectedArticle = article
                     readerTarget = nil
                     showingReader = true
                 }
+            }) {
+                ImportArticleURLSheet(articleViewModel: viewModel) { article in
+                    pendingImportedArticle = article
+                }
             }
-            // P3-01: 导入本地文本 / Markdown / 剪贴板，成功后立即打开阅读器
-            .sheet(isPresented: $showingImportLocal) {
-                ImportLocalTextSheet(articleViewModel: viewModel) { article in
+            // P3-01: 导入本地文本 / Markdown / 剪贴板，待导入弹窗关闭后再打开阅读器
+            .sheet(isPresented: $showingImportLocal, onDismiss: {
+                if let article = pendingImportedArticle {
+                    pendingImportedArticle = nil
                     selectedArticle = article
                     readerTarget = nil
                     showingReader = true
+                }
+            }) {
+                ImportLocalTextSheet(articleViewModel: viewModel) { article in
+                    pendingImportedArticle = article
                 }
             }
             .alert(L("alert.articleMissing"), isPresented: $showingArticleMissingAlert) {
@@ -355,24 +367,24 @@ struct ArticleListView: View {
                         
                         // 操作按钮
                         HStack(spacing: 12) {
-                            Button {
-                                if let url = URL(string: article.link) {
+                            if !article.link.hasPrefix("local://"), let url = URL(string: article.link), url.scheme?.lowercased().hasPrefix("http") == true {
+                                Button {
                                     UIApplication.shared.open(url)
+                                    showingSourceInfoArticle = nil
+                                } label: {
+                                    Label(L("action.openOriginal"), systemImage: "safari")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
                                 }
-                                showingSourceInfoArticle = nil
-                            } label: {
-                                Label(L("action.openOriginal"), systemImage: "safari")
-                                    .font(.caption)
-                                    .foregroundColor(.blue)
-                            }
-                            
-                            Button {
-                                UIPasteboard.general.string = article.link
-                                showingSourceInfoArticle = nil
-                            } label: {
-                                Label(L("action.copyLink"), systemImage: "doc.on.doc")
-                                    .font(.caption)
-                                    .foregroundColor(.blue)
+
+                                Button {
+                                    UIPasteboard.general.string = article.link
+                                    showingSourceInfoArticle = nil
+                                } label: {
+                                    Label(L("action.copyLink"), systemImage: "doc.on.doc")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
+                                }
                             }
                             
                             Spacer()

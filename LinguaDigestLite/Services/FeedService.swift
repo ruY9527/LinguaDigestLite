@@ -25,7 +25,9 @@ class FeedService {
 
     /// 解析RSS源（支持条件请求）
     func parseFeed(from feedUrl: String, etag: String? = nil, lastModified: String? = nil) async throws -> FeedFetchResult {
-        guard let url = URL(string: feedUrl) else {
+        guard let url = URL(string: feedUrl),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
             throw FeedError.invalidURL
         }
 
@@ -106,7 +108,7 @@ class FeedService {
         return String.Encoding(rawValue: nsEncoding)
     }
 
-    /// P1-06: 按 charset -> UTF-8 -> ISO-Latin-1 -> Windows-1252 顺序解码 HTML
+    /// P1-06: 按 charset -> UTF-8 -> Windows-1252 -> ISO-Latin-1 顺序解码 HTML
     private static func decodeHTMLData(_ data: Data, charsetHeader: String?) -> String? {
         if let charsetHeader,
            let encoding = Self.stringEncoding(fromCharsetName: charsetHeader),
@@ -116,11 +118,11 @@ class FeedService {
         if let utf8 = String(data: data, encoding: .utf8) {
             return utf8
         }
-        if let latin1 = String(data: data, encoding: .isoLatin1) {
-            return latin1
-        }
         if let cp1252 = String(data: data, encoding: .windowsCP1252) {
             return cp1252
+        }
+        if let latin1 = String(data: data, encoding: .isoLatin1) {
+            return latin1
         }
         return nil
     }
@@ -129,7 +131,9 @@ class FeedService {
 
     /// 提取文章全文内容
     func fetchFullArticleContent(from url: String) async throws -> (content: String, htmlContent: String?) {
-        guard let articleURL = URL(string: url) else {
+        guard let articleURL = URL(string: url),
+              let scheme = articleURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
             throw FeedError.invalidURL
         }
 
@@ -164,16 +168,23 @@ class FeedService {
         guard let html = Self.decodeHTMLData(fetchResult.data, charsetHeader: fetchResult.responseCharset) else {
             throw FeedError.invalidEncoding
         }
-        let rawTitle = extractMetaContent(from: html, keys: [
+        var rawTitle = extractMetaContent(from: html, keys: [
             "property=\"og:title\"", "name=\"twitter:title\""
         ])
+        if rawTitle.isEmpty,
+           let titleRegex = try? NSRegularExpression(pattern: "<title[^>]*>([\\s\\S]*?)</title>", options: [.caseInsensitive]),
+           let match = titleRegex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..., in: html)),
+           let range = Range(match.range(at: 1), in: html) {
+            rawTitle = String(html[range])
+        }
         let title = FeedService.cleanHTMLContent(rawTitle)
         let extracted = extractArticleContent(from: html, url: trimmed)
         let content = extracted.content
         guard !content.isEmpty else { throw FeedError.parseError(L("error.webImport.empty")) }
-        let summary = extractMetaContent(from: html, keys: [
+        let rawSummary = extractMetaContent(from: html, keys: [
             "property=\"og:description\"", "name=\"description\""
         ])
+        let summary = FeedService.cleanHTMLContent(rawSummary)
         let resolvedTitle = title.isEmpty ? (articleURL.host ?? trimmed) : title
         return (resolvedTitle, content, summary)
     }
@@ -222,18 +233,24 @@ class FeedService {
     }
 
     private func extractMetaContent(from html: String, keys: [String]) -> String {
+        let contentPatterns = [
+            "content=\"([^\"]+)\"",
+            "content='([^']+)'"
+        ]
         for key in keys {
-            let pattern1 = "<meta[^>]*\(key)[^>]*content=[\"']([^\"']+)[\"'][^>]*>"
-            if let regex = try? NSRegularExpression(pattern: pattern1, options: [.caseInsensitive]),
-               let match = regex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..., in: html)),
-               let contentRange = Range(match.range(at: 1), in: html) {
-                return String(html[contentRange])
-            }
-            let pattern2 = "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*\(key)[^>]*>"
-            if let regex = try? NSRegularExpression(pattern: pattern2, options: [.caseInsensitive]),
-               let match = regex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..., in: html)),
-               let contentRange = Range(match.range(at: 1), in: html) {
-                return String(html[contentRange])
+            for contentPattern in contentPatterns {
+                let pattern1 = "<meta[^>]*\(key)[^>]*\(contentPattern)[^>]*>"
+                if let regex = try? NSRegularExpression(pattern: pattern1, options: [.caseInsensitive]),
+                   let match = regex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..., in: html)),
+                   let contentRange = Range(match.range(at: 1), in: html) {
+                    return String(html[contentRange])
+                }
+                let pattern2 = "<meta[^>]*\(contentPattern)[^>]*\(key)[^>]*>"
+                if let regex = try? NSRegularExpression(pattern: pattern2, options: [.caseInsensitive]),
+                   let match = regex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..., in: html)),
+                   let contentRange = Range(match.range(at: 1), in: html) {
+                    return String(html[contentRange])
+                }
             }
         }
 

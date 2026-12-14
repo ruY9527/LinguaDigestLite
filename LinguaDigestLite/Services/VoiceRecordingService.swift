@@ -65,17 +65,16 @@ final class VoiceRecordingService: ObservableObject {
 
     // MARK: - Demo TTS
 
-    /// 播放标准 TTS 示范发音（复用现有朗读能力）。
+    /// 播放标准 TTS 示范发音（使用 SpeechService.speak 的完成回调准确复位状态）。
     func playDemo(_ text: String) {
         guard !text.isEmpty else { return }
+        stopPlayback()
         demoText = text
         isPlayingDemo = true
-        speech.speakParagraph(text)
-        // AVSpeech 无直接完成闭包，用估计时长兜底复位状态
-        let estimate = Double(max(text.count, 1)) * 0.09 + 1.0
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(estimate * 1_000_000_000))
-            self?.isPlayingDemo = false
+        speech.speak(text) { [weak self] in
+            Task { @MainActor in
+                self?.isPlayingDemo = false
+            }
         }
     }
 
@@ -90,6 +89,8 @@ final class VoiceRecordingService: ObservableObject {
     /// 开始录音，返回是否成功。
     func startRecording() async -> Bool {
         guard await ensurePermission() else { return false }
+        if isRecording { stopRecording() }
+        stopDemo()
         stopPlayback()
 
         let session = AVAudioSession.sharedInstance()
@@ -99,6 +100,12 @@ final class VoiceRecordingService: ObservableObject {
         } catch {
             errorMessage = String(format: L("shadow.audioSessionFailed"), error.localizedDescription)
             return false
+        }
+
+        // 清理上一次临时录音文件，避免重复录制泄漏磁盘空间
+        if let previousURL = recordingURL {
+            try? FileManager.default.removeItem(at: previousURL)
+            recordingURL = nil
         }
 
         let fileName = "shadow-\(UUID().uuidString).m4a"
@@ -115,6 +122,7 @@ final class VoiceRecordingService: ObservableObject {
             rec.delegate = recorderDelegate
             let ok = rec.record()
             if !ok {
+                deactivateSessionIfIdle()
                 errorMessage = L("shadow.recordStartFailed")
                 return false
             }
@@ -126,6 +134,7 @@ final class VoiceRecordingService: ObservableObject {
             startMetering()
             return true
         } catch {
+            deactivateSessionIfIdle()
             errorMessage = String(format: L("shadow.recordStartFailedDetail"), error.localizedDescription)
             return false
         }
@@ -144,6 +153,7 @@ final class VoiceRecordingService: ObservableObject {
 
     /// 听自己：播放刚录制的音频。
     func playOwnRecording() {
+        if isRecording { stopRecording() }
         guard let url = recordingURL, FileManager.default.fileExists(atPath: url.path) else {
             errorMessage = L("shadow.noRecording")
             return
@@ -154,11 +164,16 @@ final class VoiceRecordingService: ObservableObject {
             try AVAudioSession.sharedInstance().setActive(true)
             let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = playerDelegate
-            player.play()
+            guard player.play() else {
+                deactivateSessionIfIdle()
+                errorMessage = String(format: L("shadow.playFailed"), L("error.unknown"))
+                return
+            }
             self.player = player
             isPlayingRecording = true
             errorMessage = nil
         } catch {
+            deactivateSessionIfIdle()
             errorMessage = String(format: L("shadow.playFailed"), error.localizedDescription)
         }
     }
@@ -228,6 +243,8 @@ final class VoiceRecordingService: ObservableObject {
 
     private lazy var recorderDelegate: RecorderDelegate = RecorderDelegate { [weak self] in
         Task { @MainActor in
+            self?.stopMetering()
+            self?.recorder = nil
             self?.isRecording = false
             self?.deactivateSessionIfIdle()
         }

@@ -150,19 +150,25 @@ struct SpellingReviewCard: View {
     let onCheck: () -> Void
     let isCorrect: Bool?
 
+    private var resolvedDefinition: String? {
+        if let def = word.definition, !def.isEmpty { return def }
+        if let first = word.groupedDefinitions?.first?.definitions.first, !first.isEmpty { return first }
+        return DictionaryService.shared.getDefinition(for: word.word)
+    }
+
     var body: some View {
         VStack(spacing: 18) {
             Text(L("review.mode.spelling"))
                 .font(.caption.weight(.semibold))
                 .foregroundColor(.blue)
 
-            if let def = word.definition {
+            if let def = resolvedDefinition {
                 Text(def)
                     .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let phonetic = word.phonetic {
+            if UserSettings.shared.readingSettings.showPhonetic, let phonetic = word.phonetic, !phonetic.isEmpty {
                 Text(phonetic)
                     .font(.subheadline)
                     .foregroundColor(.secondary)
@@ -179,11 +185,19 @@ struct SpellingReviewCard: View {
                 .onSubmit(onCheck)
 
             if let isCorrect {
-                Label(
-                    isCorrect ? L("review.spellingCorrect") : L("review.spellingWrong"),
-                    systemImage: isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill"
-                )
-                .foregroundColor(isCorrect ? .green : .red)
+                VStack(spacing: 6) {
+                    Label(
+                        isCorrect ? L("review.spellingCorrect") : L("review.spellingWrong"),
+                        systemImage: isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill"
+                    )
+                    .foregroundColor(isCorrect ? .green : .red)
+
+                    if !isCorrect {
+                        Text(word.word)
+                            .font(.title3.weight(.bold))
+                            .foregroundColor(.primary)
+                    }
+                }
             }
 
             Button(action: onCheck) {

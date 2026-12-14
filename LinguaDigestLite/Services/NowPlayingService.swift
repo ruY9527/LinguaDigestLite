@@ -28,27 +28,29 @@ final class NowPlayingService {
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
 
-    /// 朗读暂停/继续时同步播放状态
+    /// 朗读暂停/继续时同步播放状态（暂停时将 PlaybackRate 置 0，避免锁屏计时继续前进）
     func setPlaying(_ playing: Bool) {
+        if var info = MPNowPlayingInfoCenter.default().nowPlayingInfo {
+            info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        }
         MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
     }
 
-    /// 朗读切句时刷新媒体信息
+    /// 朗读切句时刷新媒体信息（TTS 无精确总时长，使用 PlaybackProgress 表达进度，不把句数伪装成秒数）
     func update(title: String, sourceName: String?, sentenceIndex: Int, total: Int) {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyMediaType: MPMediaType.anyAudio.rawValue,
-            MPNowPlayingInfoPropertyPlaybackRate: 1.0
+            MPNowPlayingInfoPropertyPlaybackRate: speech.isPaused ? 0.0 : 1.0,
+            MPNowPlayingInfoPropertyIsLiveStream: false
         ]
         if let sourceName, !sourceName.isEmpty {
             info[MPMediaItemPropertyArtist] = sourceName
         }
         if total > 0 {
-            let elapsed = Double(max(0, sentenceIndex))
-            let duration = Double(total)
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
-            info[MPMediaItemPropertyPlaybackDuration] = duration
-            info[MPNowPlayingInfoPropertyPlaybackProgress] = max(0, min(1, elapsed / max(duration, 1)))
+            let progress = max(0, min(1, Double(max(0, sentenceIndex)) / Double(total)))
+            info[MPNowPlayingInfoPropertyPlaybackProgress] = progress
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }

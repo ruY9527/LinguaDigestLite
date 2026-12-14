@@ -89,6 +89,12 @@ struct ImportLocalTextSheet: View {
                     Button(L("common.cancel")) { dismiss() }
                 }
             }
+            .onAppear {
+                articleViewModel.errorMessage = nil
+            }
+            .onDisappear {
+                articleViewModel.errorMessage = nil
+            }
             .fileImporter(
                 isPresented: $showingFileImporter,
                 allowedContentTypes: allowedFileTypes,

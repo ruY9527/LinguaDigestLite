@@ -63,15 +63,15 @@ struct CategoryListView: View {
                             } label: {
                                 Label(L("common.delete"), systemImage: "trash")
                             }
-                        }
 
-                        Button {
-                            // P1-05: 补全编辑分类
-                            editingCategory = category
-                        } label: {
-                            Label(L("common.edit"), systemImage: "pencil")
+                            Button {
+                                // P1-05: 补全编辑分类（默认分类如“全部”不可编辑）
+                                editingCategory = category
+                            } label: {
+                                Label(L("common.edit"), systemImage: "pencil")
+                            }
+                            .tint(.blue)
                         }
-                        .tint(.blue)
                     }
                 }
             }
@@ -182,27 +182,27 @@ struct AddCategoryView: View {
                 }
 
                 Section {
+                    let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
                     Button {
-                        guard !name.isEmpty else { return }
+                        guard !trimmedName.isEmpty else { return }
                         if let editing = editingCategory {
                             // P1-05: 编辑模式保留原有 id / createdAt / isDefault / order
                             var updated = editing
-                            updated.name = name
-                            updated.description = description.isEmpty ? nil : description
+                            updated.name = trimmedName
+                            updated.description = trimmedDescription.isEmpty ? nil : trimmedDescription
                             updated.color = selectedColor
                             updated.icon = selectedIcon
                             viewModel.updateCategory(updated)
                         } else {
                             viewModel.addCategory(
-                                name: name,
-                                description: description.isEmpty ? nil : description,
+                                name: trimmedName,
+                                description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                                 color: selectedColor,
                                 icon: selectedIcon
                             )
                         }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            dismiss()
-                        }
+                        dismiss()
                     } label: {
                         HStack {
                             Spacer()
@@ -211,7 +211,7 @@ struct AddCategoryView: View {
                             Spacer()
                         }
                     }
-                    .disabled(name.isEmpty)
+                    .disabled(trimmedName.isEmpty)
                 }
             }
             .navigationTitle(isEditing ? L("nav.editCategory") : L("nav.newCategory"))

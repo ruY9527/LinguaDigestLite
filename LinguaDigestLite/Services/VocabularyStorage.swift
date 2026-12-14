@@ -200,6 +200,12 @@ extension DatabaseManager {
     }
 
     func notifyVocabularyDidChange() {
-        NotificationCenter.default.post(name: .vocabularyDidChange, object: nil)
+        if Thread.isMainThread {
+            NotificationCenter.default.post(name: .vocabularyDidChange, object: nil)
+        } else {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .vocabularyDidChange, object: nil)
+            }
+        }
     }
 }

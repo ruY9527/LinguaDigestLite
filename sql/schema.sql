@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS articles (
     isRead INTEGER DEFAULT 0,            -- 1=read, 0=unread
     isFavorite INTEGER DEFAULT 0,        -- 1=favorited, 0=not
     readingProgress REAL DEFAULT 0.0,    -- 0.0 to 1.0
-    FOREIGN KEY (feedId) REFERENCES feeds(id)
+    FOREIGN KEY (feedId) REFERENCES feeds(id) ON DELETE SET NULL
 );
 
 -- Unique index: same article URL in same feed = duplicate
@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS vocabulary (
     exampleSentence TEXT,
     articleId TEXT,                       -- FK to articles.id (optional)
     categoryId TEXT,                      -- FK to categories.id (optional)
+    categoryIds TEXT,                     -- JSON array of category UUIDs
     englishDefinition TEXT,               -- English definition (from ECDICT)
     groupedDefinitions TEXT,              -- JSON: [{pos, definitions}]
     masteredLevel INTEGER DEFAULT 0,     -- 0-5 mastery level (SM-2)
@@ -106,6 +107,22 @@ CREATE TABLE IF NOT EXISTS categories (
     createdAt REAL,                       -- Unix timestamp
     isDefault INTEGER DEFAULT 0,         -- 1=default category, 0=user-created
     "order" INTEGER DEFAULT 0            -- Display order
+);
+
+-- ============================================================
+-- Saved Sentences
+-- ============================================================
+CREATE TABLE IF NOT EXISTS saved_sentences (
+    id TEXT PRIMARY KEY,
+    sentence TEXT NOT NULL,
+    translation TEXT,
+    notes TEXT,
+    articleId TEXT,
+    articleTitle TEXT,
+    paragraphIndex INTEGER,
+    charOffset INTEGER,
+    categoryIds TEXT,
+    savedAt REAL NOT NULL
 );
 
 -- ============================================================

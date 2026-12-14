@@ -78,8 +78,8 @@ class SpeechService: NSObject, ObservableObject {
     
     private func setupAudioSession() {
         do {
-            // 支持后台播放
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .mixWithOthers])
+            // 支持后台播放与锁屏 Now Playing 控制（不加 .mixWithOthers，否则系统会屏蔽锁屏/耳机线控）
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             print("音频会话设置失败: \(error)")
@@ -143,6 +143,7 @@ class SpeechService: NSObject, ObservableObject {
     /// 朗读文本（全文模式）
     func speak(_ text: String, settings: SpeechSettings? = nil, onCompletion: (() -> Void)? = nil) {
         stop()
+        setupAudioSession()
         
         self.settings = settings ?? SpeechSettings.default
         self.onCompletion = onCompletion
@@ -163,6 +164,7 @@ class SpeechService: NSObject, ObservableObject {
     /// 分段朗读（按句子）
     func speakBySentences(_ text: String, settings: SpeechSettings? = nil, onSentenceComplete: ((Int) -> Void)? = nil, onCompletion: (() -> Void)? = nil) {
         stop()
+        setupAudioSession()
         
         self.settings = settings ?? SpeechSettings.default
         self.onSentenceComplete = onSentenceComplete
@@ -383,16 +385,7 @@ class SpeechService: NSObject, ObservableObject {
     
     /// 获取特定语言的语音标识符
     static func voiceIdentifier(forLocale locale: String) -> String? {
-        switch locale {
-        case "en-US":
-            return "com.apple.voice.compact.en-US"
-        case "en-GB":
-            return "com.apple.voice.compact.en-GB"
-        case "en-AU":
-            return "com.apple.voice.compact.en-AU"
-        default:
-            return nil
-        }
+        AVSpeechSynthesisVoice(language: locale)?.identifier
     }
     
     /// 速度描述（P2-03: 本地化）
@@ -450,6 +443,8 @@ extension SpeechService: AVSpeechSynthesizerDelegate {
                 self.isSpeaking = false
                 self.isPaused = false
                 self.currentWordRange = nil
+                self.currentSentenceText = nil
+                self.currentSentenceRange = nil
                 self.speakingProgress = 1.0
                 
                 // 分段朗读最后一句完成回调

@@ -91,12 +91,17 @@ class DictionaryService {
 
         for candidate in candidates {
             let entries = DictionaryDatabaseManager.shared.queryAllEntries(word: candidate)
-            for entry in entries {
-                let split = splitDefinitions(entry.definition ?? "")
-                for meaning in split {
-                    if seen.insert(meaning).inserted {
-                        definitions.append(meaning)
+            if !entries.isEmpty {
+                for entry in entries {
+                    let split = splitDefinitions(entry.definition ?? "")
+                    for meaning in split {
+                        if seen.insert(meaning).inserted {
+                            definitions.append(meaning)
+                        }
                     }
+                }
+                if !definitions.isEmpty {
+                    break
                 }
             }
         }
@@ -141,10 +146,15 @@ class DictionaryService {
 
         for candidate in candidates {
             let entries = DictionaryDatabaseManager.shared.queryAllEntries(word: candidate)
-            for entry in entries {
-                let key = "\(entry.partOfSpeech ?? "")|\(entry.definition ?? "")"
-                if seen.insert(key).inserted {
-                    allEntries.append(entry)
+            if !entries.isEmpty {
+                for entry in entries {
+                    let key = "\(entry.partOfSpeech ?? "")|\(entry.definition ?? "")"
+                    if seen.insert(key).inserted {
+                        allEntries.append(entry)
+                    }
+                }
+                if !allEntries.isEmpty {
+                    break
                 }
             }
         }
@@ -293,7 +303,14 @@ class DictionaryService {
             forms.append(String(word.dropLast(2)))
         }
 
-        return Array(Set(forms.filter { !$0.isEmpty && $0 != word }))
+        var orderedUnique: [String] = []
+        var seen = Set<String>()
+        for form in forms where !form.isEmpty && form != word {
+            if seen.insert(form).inserted {
+                orderedUnique.append(form)
+            }
+        }
+        return orderedUnique
     }
 
     func splitDefinitions(_ definition: String) -> [String] {
@@ -361,6 +378,7 @@ class DictionaryService {
     }
 
     func getPartOfSpeech(for word: String) -> String? {
+        guard !word.isEmpty else { return nil }
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
         tagger.string = word
         let (tag, _) = tagger.tag(at: word.startIndex, unit: .word, scheme: .lexicalClass)
@@ -368,6 +386,7 @@ class DictionaryService {
     }
 
     func getLemma(for word: String) -> String? {
+        guard !word.isEmpty else { return nil }
         let tagger = NLTagger(tagSchemes: [.lemma])
         tagger.string = word
         let (tag, _) = tagger.tag(at: word.startIndex, unit: .word, scheme: .lemma)

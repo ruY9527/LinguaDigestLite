@@ -25,7 +25,26 @@ class ReaderViewModel: ObservableObject {
     @Published private(set) var isSpeaking: Bool = false
     @Published private(set) var isPaused: Bool = false
     @Published private(set) var speakingProgress: Double = 0.0
-    @Published var currentReadingProgress: Double?
+    /// 发布日期静态格式化器，避免每次属性读取重复分配
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
+
+    private static let publishedDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.setLocalizedDateFormatFromTemplate("yMMMMd")
+        return formatter
+    }()
+
+    /// 缓存的正文字数与拼接文本，避免在 SwiftUI body 中重复分割/拼接
+    @Published private(set) var wordCount: Int = 0
+    private(set) var composedContent: String = ""
+
+    private var loadTask: Task<Void, Never>?
+    private var highlightTask: Task<Void, Never>?
 
     // P0-03: 分句听读同步状态（镜像 SpeechService）
     @Published private(set) var currentSentenceRange: NSRange?
@@ -150,15 +169,18 @@ class ReaderViewModel: ObservableObject {
 
     /// 加载文章全文内容
     func loadContent() {
+        loadTask?.cancel()
         isLoadingContent = true
 
-        Task {
-            let existingContent = bestAvailableLocalContent()
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            let existingContent = self.bestAvailableLocalContent()
 
             // P3-01: 本地导入文章（local://）直接使用本地正文，不触发任何网络抓取。
-            if article.link.hasPrefix("local://") {
+            if self.article.link.hasPrefix("local://") {
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    self.content = existingContent
+                    self.applyLoadedContent(existingContent)
                     self.isLoadingContent = false
                 }
                 self.scheduleHighlightAnalysis()
@@ -169,32 +191,49 @@ class ReaderViewModel: ObservableObject {
                 existingContent.components(separatedBy: "\n\n").count < 4
 
             if !shouldFetchRemoteFullContent {
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    self.content = existingContent
+                    self.applyLoadedContent(existingContent)
                     self.isLoadingContent = false
                 }
                 self.scheduleHighlightAnalysis()
             } else {
                 do {
-                    let (fullContent, htmlContent) = try await feedService.fetchFullArticleContent(from: article.link)
+                    let (fullContent, htmlContent) = try await self.feedService.fetchFullArticleContent(from: self.article.link)
+                    guard !Task.isCancelled else { return }
                     await MainActor.run {
                         let cleanedContent = FeedService.sanitizeReadableArticleText(fullContent) ?? FeedService.cleanHTMLContent(fullContent)
-                        self.content = cleanedContent.isEmpty ? self.bestAvailableLocalContent() : cleanedContent
-                        self.article.content = self.content
+                        let finalContent = cleanedContent.isEmpty ? self.bestAvailableLocalContent() : cleanedContent
+                        self.applyLoadedContent(finalContent)
+                        self.article.content = finalContent
                         self.article.htmlContent = htmlContent
                         self.databaseManager.updateArticle(self.article)
                         self.isLoadingContent = false
                     }
                     self.scheduleHighlightAnalysis()
                 } catch {
+                    guard !Task.isCancelled else { return }
                     await MainActor.run {
-                        self.content = self.bestAvailableLocalContent()
+                        self.applyLoadedContent(self.bestAvailableLocalContent())
                         self.isLoadingContent = false
                     }
                     self.scheduleHighlightAnalysis()
                 }
             }
         }
+    }
+
+    @MainActor
+    private func applyLoadedContent(_ newContent: String) {
+        self.content = newContent
+        self.wordCount = newContent.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
+        self.composedContent = TextHighlightAnalyzer.composedText(from: newContent)
+    }
+
+    /// 取消后台加载与高亮分析任务（视图离开时调用）
+    func cancelBackgroundTasks() {
+        loadTask?.cancel()
+        highlightTask?.cancel()
     }
 
     // MARK: - 智能高亮分析（P0-01）
@@ -218,10 +257,12 @@ class ReaderViewModel: ObservableObject {
             let level = settings.vocabularyLevel
 
             // NLP 分析放到后台，3000 词长文不阻塞主线程
-            Task.detached(priority: .userInitiated) {
+            self.highlightTask?.cancel()
+            self.highlightTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let result = TextHighlightAnalyzer.analyze(content: text, level: level)
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard token == self.analysisToken else { return } // 丢弃过期结果
+                    guard let self, token == self.analysisToken else { return } // 丢弃过期结果
                     self.highlights = result.tokens
                     self.difficultyStats = result.stats
                 }
@@ -285,7 +326,6 @@ class ReaderViewModel: ObservableObject {
     func stopSpeaking() {
         speechService.stop()
         NowPlayingService.shared.stop()
-        currentReadingProgress = nil
     }
 
     /// 暂停 / 继续朗读切换
@@ -311,9 +351,18 @@ class ReaderViewModel: ObservableObject {
 
     /// P0-03: 从指定句开始朗读（长按菜单；尚未进入分句模式时先建立句子列表）
     func speakFromSentence(_ index: Int) {
-        if totalSentences == 0 {
+        if speechService.totalSentences == 0 {
             speakArticle()
         }
+        speechService.speakFromSentence(index)
+    }
+
+    /// P0-03: 从正文 UTF-16 字符偏移所在句开始朗读（先确保分句表已建立，避免首次永远从 0 句起播）
+    func speakFromCharacterOffset(_ offset: Int) {
+        if speechService.totalSentences == 0 {
+            speakArticle()
+        }
+        let index = speechService.sentenceIndex(forCharacterOffset: offset)
         speechService.speakFromSentence(index)
     }
 
@@ -590,18 +639,13 @@ class ReaderViewModel: ObservableObject {
     /// 发布日期描述（publishedAt 为空时回退到 fetchedAt）
     var publishedDateDescription: String {
         let date = article.publishedAt ?? article.fetchedAt
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+        return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
     }
 
     /// 发布日期格式化显示（publishedAt 为空时回退到 fetchedAt）
     var publishedDate: String {
         let date = article.publishedAt ?? article.fetchedAt
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.setLocalizedDateFormatFromTemplate("yMMMMd")
-        return formatter.string(from: date)
+        return Self.publishedDateFormatter.string(from: date)
     }
 
     var displaySummary: String? {
@@ -612,8 +656,8 @@ class ReaderViewModel: ObservableObject {
     }
 
     var estimatedReadingMinutes: Int {
-        let wordCount = max(content.split(whereSeparator: \.isWhitespace).count, 1)
-        return max(1, Int(ceil(Double(wordCount) / 220.0)))
+        let count = max(wordCount, 1)
+        return max(1, Int(ceil(Double(count) / 220.0)))
     }
 
     private func bestAvailableLocalContent() -> String {

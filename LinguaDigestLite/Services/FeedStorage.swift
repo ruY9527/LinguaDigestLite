@@ -155,9 +155,10 @@ extension DatabaseManager {
             }
         }
 
-        // Add missing built-in feeds
-        let existingURLs = Set(existing.map(\.feedUrl))
-        for catalogFeed in catalog where !existingURLs.contains(catalogFeed.feedUrl) {
+        // Add missing built-in feeds (check against ALL feeds including user-added ones to avoid UNIQUE violation on feedUrl)
+        let allFeeds = fetchAllFeeds()
+        let existingURLs = Set(allFeeds.map { $0.feedUrl.lowercased() })
+        for catalogFeed in catalog where !existingURLs.contains(catalogFeed.feedUrl.lowercased()) {
             do {
                 try insertFeed(catalogFeed)
             } catch {

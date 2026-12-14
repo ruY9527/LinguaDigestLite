@@ -161,7 +161,7 @@ class DictionaryDatabaseManager {
         }
 
         if sqlite3_open(ecdictDbPath, &ecdictDb) == SQLITE_OK {
-            print("ECDICT 数据库已打开，词条数: \(ecdictEntryCountUnlocked())")
+            print("ECDICT 数据库已打开")
         } else {
             print("无法打开 ECDICT 数据库")
             if let db = ecdictDb {
@@ -178,6 +178,10 @@ class DictionaryDatabaseManager {
             createCustomTablesIfNeeded()
         } else {
             print("无法打开自定义词条数据库")
+            if let db = customDb {
+                sqlite3_close(db)
+                customDb = nil
+            }
         }
     }
 
@@ -287,9 +291,9 @@ class DictionaryDatabaseManager {
                             bnc: Int(sqlite3_column_int(stmt, 4)),
                             tag: columnText(stmt, 5)
                         )
-                        // 低频词/重复词保留词频最小的那条，代表更常用的释义
+                        // 低频词/重复词保留有效词频（>0）中最小的那条，避免无排名（frq==0）覆盖有效排名
                         if let existing = result[word] {
-                            if record.frq < existing.frq {
+                            if record.frq > 0 && (existing.frq == 0 || record.frq < existing.frq) {
                                 result[word] = record
                             }
                         } else {
@@ -543,7 +547,7 @@ class DictionaryDatabaseManager {
 
     /// 检查单词是否存在
     func hasWord(word: String) -> Bool {
-        let normalizedWord = word.lowercased()
+        let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         return dbQueue.sync {
             if let database = ecdictDb {
                 var statement: OpaquePointer?
@@ -845,6 +849,7 @@ class DictionaryDatabaseManager {
                 sqlite3_close(db)
                 customDb = nil
             }
+            isInitialized = false
         }
     }
 

@@ -118,12 +118,16 @@ extension DatabaseManager {
                         }
 
                         try db?.execute("""
-                            UPDATE articles SET title = ?, summary = ?, author = ?,
+                            UPDATE articles SET title = ?,
+                            summary = COALESCE(?, summary),
+                            author = COALESCE(?, author),
                             content = CASE WHEN ? THEN ? ELSE content END,
                             imageUrl = CASE WHEN ? THEN ? ELSE imageUrl END
                             WHERE id = ?
                         """, params: [
-                            article.title, article.summary as Any, article.author as Any,
+                            article.title,
+                            (article.summary?.isEmpty == false) ? article.summary! : NSNull(),
+                            (article.author?.isEmpty == false) ? article.author! : NSNull(),
                             shouldUpdateContent ? 1 : 0, newContent as Any,
                             shouldUpdateImage ? 1 : 0, newImageUrl as Any,
                             (existingRow["id"] as? String) ?? ""
@@ -164,11 +168,18 @@ extension DatabaseManager {
 
     @discardableResult
     func toggleArticleFavorite(_ article: Article) -> Bool {
-        let rows = try? db?.query("SELECT isFavorite FROM articles WHERE id = ?", params: [article.id.uuidString])
-        guard let row = rows?.first else { return false }
-        let current = (row["isFavorite"] as? Int64) == 1
-        let newStatus = !current
-        _ = try? db?.execute("UPDATE articles SET isFavorite = ? WHERE id = ?", params: [newStatus ? 1 : 0, article.id.uuidString])
+        var newStatus = article.isFavorite
+        do {
+            try db?.inTransaction {
+                let rows = try db?.query("SELECT isFavorite FROM articles WHERE id = ?", params: [article.id.uuidString])
+                guard let row = rows?.first else { return }
+                let current = (row["isFavorite"] as? Int64) == 1
+                newStatus = !current
+                try db?.execute("UPDATE articles SET isFavorite = ? WHERE id = ?", params: [newStatus ? 1 : 0, article.id.uuidString])
+            }
+        } catch {
+            print("❌ ArticleStorage.toggleArticleFavorite failed: \(error)")
+        }
         return newStatus
     }
 
@@ -212,13 +223,13 @@ extension DatabaseManager {
         let thirtyDaysAgo = Date().addingTimeInterval(-30 * 24 * 3600).timeIntervalSince1970
         _ = try? db?.execute("""
             DELETE FROM articles WHERE isFavorite = 0 AND isRead = 1
-            AND publishedAt IS NOT NULL AND publishedAt < ?
+            AND COALESCE(publishedAt, fetchedAt) < ?
         """, params: [thirtyDaysAgo])
 
         let sevenDaysAgo = Date().addingTimeInterval(-7 * 24 * 3600).timeIntervalSince1970
         _ = try? db?.execute("""
             DELETE FROM articles WHERE isFavorite = 0 AND isRead = 0
-            AND publishedAt IS NOT NULL AND publishedAt < ?
+            AND COALESCE(publishedAt, fetchedAt) < ?
         """, params: [sevenDaysAgo])
     }
 

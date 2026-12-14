@@ -22,7 +22,7 @@ struct FontPickerView: View {
                             Text(font.key)
                                 .font(.custom(customFontName, size: 16))
                         } else {
-                            Text(font.key)
+                            Text(L("default.font"))
                                 .font(.system(size: 16))
                         }
 

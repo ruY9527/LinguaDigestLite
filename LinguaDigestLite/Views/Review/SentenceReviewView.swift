@@ -66,17 +66,24 @@ struct SentenceReviewView: View {
     @ViewBuilder
     private func card(for sentence: SavedSentence) -> some View {
         VStack(spacing: 16) {
-            let prompt = direction == .enToZh ? sentence.sentence : (sentence.translation ?? sentence.sentence)
-            let answer = direction == .enToZh ? (sentence.translation ?? L("review.noDef")) : sentence.sentence
+            let hasTranslation = !(sentence.translation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            let prompt = direction == .enToZh
+                ? sentence.sentence
+                : (hasTranslation ? (sentence.translation ?? "") : L("review.noDef"))
+            let answer = direction == .enToZh
+                ? (hasTranslation ? (sentence.translation ?? "") : L("review.noDef"))
+                : sentence.sentence
 
             Text(prompt)
                 .font(.title3)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button { onSpeak(sentence.sentence) } label: {
-                Image(systemName: "speaker.wave.3.fill")
-                    .font(.title)
-                    .foregroundColor(.blue)
+            if direction == .enToZh || showingAnswer {
+                Button { onSpeak(sentence.sentence) } label: {
+                    Image(systemName: "speaker.wave.3.fill")
+                        .font(.title)
+                        .foregroundColor(.blue)
+                }
             }
 
             Divider()
@@ -134,6 +141,9 @@ struct SentenceReviewView: View {
                 }
                 Spacer()
                 Button {
+                    if let current {
+                        StudyStatsStorage.shared.recordReview(vocabularyId: current.id, quality: 4)
+                    }
                     index += 1
                     showingAnswer = false
                 } label: {

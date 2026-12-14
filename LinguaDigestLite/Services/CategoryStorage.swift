@@ -36,15 +36,32 @@ extension DatabaseManager {
 
     func deleteCategory(_ category: VocabularyCategory) {
         if category.isDefault { return }
-        _ = try? db?.execute("DELETE FROM categories WHERE id = ?", params: [category.id.uuidString])
-        for var vocabulary in fetchAllVocabulary() where vocabulary.belongs(to: category.id) {
-            vocabulary.categoryIds.removeAll { $0 == category.id }
-            vocabulary.categoryId = vocabulary.categoryIds.first
-            updateVocabulary(vocabulary)
+        var affectedVocab = false
+        var affectedSentences = false
+        do {
+            try db?.inTransaction {
+                try db?.execute("DELETE FROM categories WHERE id = ?", params: [category.id.uuidString])
+                for var vocabulary in fetchAllVocabulary() where vocabulary.belongs(to: category.id) {
+                    vocabulary.categoryIds.removeAll { $0 == category.id }
+                    vocabulary.categoryId = vocabulary.categoryIds.first
+                    try insertVocabulary(vocabulary)
+                    affectedVocab = true
+                }
+                for var sentence in fetchAllSentences() where sentence.belongs(to: category.id) {
+                    sentence.categoryIds.removeAll { $0 == category.id }
+                    try insertSentence(sentence)
+                    affectedSentences = true
+                }
+            }
+        } catch {
+            print("❌ CategoryStorage.deleteCategory failed: \(error)")
+            return
         }
-        for var sentence in fetchAllSentences() where sentence.belongs(to: category.id) {
-            sentence.categoryIds.removeAll { $0 == category.id }
-            updateSentence(sentence)
+        if affectedVocab {
+            notifyVocabularyDidChange()
+        }
+        if affectedSentences {
+            notifySentenceDidChange()
         }
     }
 

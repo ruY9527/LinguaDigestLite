@@ -102,13 +102,19 @@ private final class OPMLParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement elementName: String,
                 namespaceURI: String?, qualifiedName qName: String?,
                 attributes attributeDict: [String: String] = [:]) {
-        guard elementName.lowercased() == "outline" else { return }
-        let localAttrs = Dictionary(uniqueKeysWithValues: attributeDict.map {
-            (OPMLService.localName($0.key).lowercased(), $0.value)
-        })
-        guard let xmlUrl = localAttrs["xmlurl"], !xmlUrl.isEmpty else { return }
-        let title = localAttrs["title"] ?? localAttrs["text"] ?? xmlUrl
-        let text = localAttrs["text"]
+        guard OPMLService.localName(elementName).lowercased() == "outline" else { return }
+        var localAttrs: [String: String] = [:]
+        for (rawKey, value) in attributeDict {
+            let key = OPMLService.localName(rawKey).lowercased()
+            if localAttrs[key] == nil {
+                localAttrs[key] = value
+            }
+        }
+        let xmlUrl = (localAttrs["xmlurl"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !xmlUrl.isEmpty else { return }
+        let rawTitle = (localAttrs["title"] ?? localAttrs["text"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = rawTitle.isEmpty ? xmlUrl : rawTitle
+        let text = localAttrs["text"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         outlines.append(OPMLService.Outline(xmlUrl: xmlUrl, title: title, text: text))
     }
 }

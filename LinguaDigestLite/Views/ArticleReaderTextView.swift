@@ -131,7 +131,8 @@ struct ArticleReaderTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: ReaderTextView, context: Context) -> CGSize? {
-        let targetWidth = proposal.width ?? UIScreen.main.bounds.width - 36
+        let fallbackWidth = (uiView.window?.windowScene?.screen.bounds.width ?? 390) - 36
+        let targetWidth = proposal.width ?? fallbackWidth
         let fittingSize = uiView.sizeThatFits(CGSize(width: targetWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: targetWidth, height: fittingSize.height)
     }
@@ -254,18 +255,20 @@ struct ArticleReaderTextView: UIViewRepresentable {
         return result
     }
 
-    /// 根据字符偏移量计算所在段落索引
+    /// 根据 UTF-16 字符偏移量计算所在段落索引（与 buildFullText 的 trim 逻辑保持一致）
     static func paragraphIndexForCharacterOffset(_ offset: Int, in text: String) -> Int {
-        let paragraphs = splitIntoParagraphs(text)
+        let trimmedParagraphs = splitIntoParagraphs(text)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         var cumulativeOffset = 0
-        for (index, paragraph) in paragraphs.enumerated() {
-            let paragraphLength = paragraph.count
+        for (index, paragraph) in trimmedParagraphs.enumerated() {
+            let paragraphLength = (paragraph as NSString).length
             if offset < cumulativeOffset + paragraphLength {
                 return index
             }
-            cumulativeOffset += paragraphLength + (index < paragraphs.count - 1 ? 2 : 0)
+            cumulativeOffset += paragraphLength + (index < trimmedParagraphs.count - 1 ? 2 : 0)
         }
-        return max(0, paragraphs.count - 1)
+        return max(0, trimmedParagraphs.count - 1)
     }
 
     // MARK: - Coordinator
@@ -339,20 +342,17 @@ struct ArticleReaderTextView: UIViewRepresentable {
             }
         }
 
-        /// P0-03: 直接更新 textStorage 背景色属性给当前朗读句加淡蓝底色并自动滚动。
-        /// 不重设 attributedText，并保留用户当前选区，高亮/查词互不干扰。
-        func updateSpeakingHighlight(
-            range: NSRange?,
-            textView: UITextView,
-            onFraction: @escaping (CGFloat) -> Void
+        /// 统一重绘朗读句与跳转目标句的背景高亮，避免二者相互清除
+        private func reapplyBackgroundHighlights(
+            previousRange: NSRange?,
+            on textView: UITextView
         ) {
             let storage = textView.textStorage
             let textLength = storage.length
             let savedSelection = textView.selectedRange
 
             storage.beginEditing()
-            // 先清除上一次的朗读句底色
-            if let previous = speakingHighlightRange {
+            if let previous = previousRange {
                 let upper = min(textLength, previous.location + previous.length)
                 if upper > previous.location {
                     storage.removeAttribute(
@@ -361,16 +361,20 @@ struct ArticleReaderTextView: UIViewRepresentable {
                     )
                 }
             }
-            speakingHighlightRange = range
-
-            var appliedRange: NSRange?
-            if let range, range.length > 0 {
-                let upper = min(textLength, range.location + range.length)
-                if upper > range.location {
-                    let safe = NSRange(location: range.location, length: upper - range.location)
+            if let speaking = speakingHighlightRange, speaking.length > 0 {
+                let upper = min(textLength, speaking.location + speaking.length)
+                if upper > speaking.location {
+                    let safe = NSRange(location: speaking.location, length: upper - speaking.location)
                     let highlight = UIColor(red: 0.85, green: 0.92, blue: 1.0, alpha: 0.55)
                     storage.addAttribute(.backgroundColor, value: highlight, range: safe)
-                    appliedRange = safe
+                }
+            }
+            if let target = targetHighlightRange, target.length > 0 {
+                let upper = min(textLength, target.location + target.length)
+                if upper > target.location {
+                    let safe = NSRange(location: target.location, length: upper - target.location)
+                    let highlight = UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 0.75)
+                    storage.addAttribute(.backgroundColor, value: highlight, range: safe)
                 }
             }
             storage.endEditing()
@@ -379,10 +383,27 @@ struct ArticleReaderTextView: UIViewRepresentable {
                savedSelection.location + savedSelection.length <= textLength {
                 textView.selectedRange = savedSelection
             }
+        }
 
-            guard let safe = appliedRange else { return }
-            // 当前句相对全文位置，交给外层 ScrollView 滚动；延迟到异步避免在视图更新期修改 @State
-            let fraction = min(1, max(0, CGFloat(safe.location) / CGFloat(max(textLength, 1))))
+        /// P0-03: 直接更新 textStorage 背景色属性给当前朗读句加淡蓝底色并自动滚动。
+        /// 仅在 range 真正变化时回调 onFraction，避免触发 SwiftUI 重绘死循环。
+        func updateSpeakingHighlight(
+            range: NSRange?,
+            textView: UITextView,
+            onFraction: @escaping (CGFloat) -> Void
+        ) {
+            let rangeChanged = speakingHighlightRange?.location != range?.location
+                || speakingHighlightRange?.length != range?.length
+            let previous = speakingHighlightRange
+            speakingHighlightRange = range
+
+            reapplyBackgroundHighlights(previousRange: previous, on: textView)
+
+            guard rangeChanged, let range, range.length > 0 else { return }
+            let textLength = textView.textStorage.length
+            let upper = min(textLength, range.location + range.length)
+            guard upper > range.location else { return }
+            let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
             DispatchQueue.main.async {
                 onFraction(fraction)
             }
@@ -395,48 +416,20 @@ struct ArticleReaderTextView: UIViewRepresentable {
             textView: UITextView,
             onFraction: ((CGFloat) -> Void)? = nil
         ) {
-            let storage = textView.textStorage
-            let textLength = storage.length
-            let savedSelection = textView.selectedRange
-
-            // 只在 range 发生变化时重新定位滚动，避免 SwiftUI 反复重绘打断用户滚动
             let rangeChanged = targetHighlightRange?.location != range?.location
                 || targetHighlightRange?.length != range?.length
-
-            storage.beginEditing()
-            if let previous = targetHighlightRange {
-                let upper = min(textLength, previous.location + previous.length)
-                if upper > previous.location {
-                    storage.removeAttribute(
-                        .backgroundColor,
-                        range: NSRange(location: previous.location, length: upper - previous.location)
-                    )
-                }
-            }
+            let previous = targetHighlightRange
             targetHighlightRange = range
 
-            var appliedRange: NSRange?
-            if let range, range.length > 0 {
-                let upper = min(textLength, range.location + range.length)
-                if upper > range.location {
-                    let safe = NSRange(location: range.location, length: upper - range.location)
-                    let highlight = UIColor(red: 1.0, green: 0.85, blue: 0.35, alpha: 0.75)
-                    storage.addAttribute(.backgroundColor, value: highlight, range: safe)
-                    appliedRange = safe
-                }
-            }
-            storage.endEditing()
+            reapplyBackgroundHighlights(previousRange: previous, on: textView)
 
-            if textView.selectedRange != savedSelection,
-               savedSelection.location + savedSelection.length <= textLength {
-                textView.selectedRange = savedSelection
-            }
-
-            if let safe = appliedRange, rangeChanged {
-                let fraction = min(1, max(0, CGFloat(safe.location) / CGFloat(max(textLength, 1))))
-                DispatchQueue.main.async {
-                    onFraction?(fraction)
-                }
+            guard rangeChanged, let range, range.length > 0 else { return }
+            let textLength = textView.textStorage.length
+            let upper = min(textLength, range.location + range.length)
+            guard upper > range.location else { return }
+            let fraction = min(1, max(0, CGFloat(range.location) / CGFloat(max(textLength, 1))))
+            DispatchQueue.main.async {
+                onFraction?(fraction)
             }
         }
 
