@@ -12,7 +12,7 @@ import Combine
 import NaturalLanguage
 
 /// 语音朗读服务
-class SpeechService: NSObject, ObservableObject {
+final class SpeechService: NSObject, ObservableObject, @unchecked Sendable {
     static let shared = SpeechService()
 
     private let synthesizer = AVSpeechSynthesizer()

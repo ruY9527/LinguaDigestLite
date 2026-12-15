@@ -105,9 +105,9 @@ class VocabularyViewModel: ObservableObject {
         }
     }
 
-    /// 缓存各分类生词数与全量总数，避免视图渲染期查 SQLite
+    /// 缓存各分类生词数与全库总数，避免视图渲染期查 SQLite
     @Published private(set) var categoryCounts: [UUID: Int] = [:]
-    @Published private(set) var totalVocabularyCount: Int = 0
+    @Published private(set) var allVocabularyCount: Int = 0
 
     /// 已尝试过离线释义回填的词条 ID（生命周期内记忆化，避免反复查询无离线词条的单词）
     private var attemptedBackfillWordIds = Set<UUID>()
@@ -116,7 +116,7 @@ class VocabularyViewModel: ObservableObject {
     /// 加载所有生词
     func loadVocabulary() {
         let allWords = databaseManager.fetchAllVocabulary()
-        totalVocabularyCount = allWords.count
+        allVocabularyCount = allWords.count
         hasAnyVocabulary = !allWords.isEmpty
 
         var counts: [UUID: Int] = [:]
@@ -484,7 +484,7 @@ class VocabularyViewModel: ObservableObject {
     /// 获取分类的生词数量（O(1) 读取缓存，不在渲染期查 SQLite）
     func vocabularyCountForCategory(_ category: VocabularyCategory) -> Int {
         if category.isAllCategory {
-            return totalVocabularyCount
+            return allVocabularyCount
         }
         return categoryCounts[category.id] ?? 0
     }
