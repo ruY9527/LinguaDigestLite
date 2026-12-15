@@ -35,8 +35,11 @@ class DictionaryDatabaseManager {
     /// ECDICT 数据库是否已就绪
     private(set) var isInitialized: Bool = false
 
-    /// 词条总数
-    private(set) var entryCount: Int = 0
+    /// 词条总数（后台异步计算，不阻塞冷启动）
+    private var _entryCount: Int = 0
+    var entryCount: Int {
+        dbQueue.sync { _entryCount }
+    }
 
     /// ECDICT 数据库路径
     private let ecdictDbPath: String
@@ -49,9 +52,6 @@ class DictionaryDatabaseManager {
 
     /// 自定义词条数据库连接
     private var customDb: OpaquePointer?
-
-    /// 初始化状态键
-    private let initializedKey = "ecdict_initialized"
 
     // MARK: - 初始化
 
@@ -69,7 +69,11 @@ class DictionaryDatabaseManager {
 
         isInitialized = ecdictDb != nil
         if isInitialized {
-            updateEntryCount()
+            // 后台异步统计总词条数，避免冷启动时在主线程同步全表扫描 86MB 数据库
+            dbQueue.async { [weak self] in
+                guard let self else { return }
+                self._entryCount = self.ecdictEntryCountUnlocked()
+            }
         }
     }
 
@@ -126,12 +130,12 @@ class DictionaryDatabaseManager {
             return
         }
 
+        // 使用 O(1) 的 SELECT 1 LIMIT 1 校验表可读性，替代全表 SELECT COUNT(*) 消除冷启动卡顿
         var checkDb: OpaquePointer?
-        if sqlite3_open(ecdictDbPath, &checkDb) == SQLITE_OK {
+        if sqlite3_open_v2(ecdictDbPath, &checkDb, SQLITE_OPEN_READONLY, nil) == SQLITE_OK {
             var stmt: OpaquePointer?
-            let valid = sqlite3_prepare_v2(checkDb, "SELECT COUNT(*) FROM stardict", -1, &stmt, nil) == SQLITE_OK
+            let valid = sqlite3_prepare_v2(checkDb, "SELECT 1 FROM stardict LIMIT 1", -1, &stmt, nil) == SQLITE_OK
                 && sqlite3_step(stmt) == SQLITE_ROW
-                && sqlite3_column_int(stmt, 0) > 0
             sqlite3_finalize(stmt)
             sqlite3_close(checkDb)
 
@@ -244,11 +248,6 @@ class DictionaryDatabaseManager {
             sqlite3_finalize(statement)
         }
         return 0
-    }
-
-    /// 更新词条总数（仅在 init 单线程阶段调用）
-    private func updateEntryCount() {
-        entryCount = ecdictEntryCountUnlocked()
     }
 
     // MARK: - 批量词频查询（P0-01 智能高亮）
@@ -832,7 +831,7 @@ class DictionaryDatabaseManager {
             }
             try? FileManager.default.removeItem(atPath: customDbPath)
             openCustomDatabase()
-            entryCount = ecdictEntryCountUnlocked()
+            _entryCount = ecdictEntryCountUnlocked()
         }
     }
 

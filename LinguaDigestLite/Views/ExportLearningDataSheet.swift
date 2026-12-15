@@ -17,8 +17,6 @@ struct ExportLearningDataSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scope: LearningExportScope = .allVocabulary
     @State private var format: LearningExportFormat = .ankiTSV
-    @State private var showingShare = false
-    @State private var exportedFileURL: URL?
     @State private var errorMessage: String?
 
     private var targetVocabulary: [Vocabulary] {
@@ -92,14 +90,6 @@ struct ExportLearningDataSheet: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .sheet(isPresented: $showingShare, onDismiss: { dismiss() }) {
-                if let url = exportedFileURL {
-                    ShareLink(item: url) {
-                        Label(L("export.action.share"), systemImage: "square.and.arrow.up")
-                    }
-                    .presentationDetents([.medium])
-                }
-            }
         }
     }
 
@@ -114,7 +104,10 @@ struct ExportLearningDataSheet: View {
             errorMessage = L("export.error.generate")
             return
         }
-        exportedFileURL = url
-        showingShare = true
+        UIApplication.shared.presentShareSheet([url]) {
+            DispatchQueue.main.async {
+                dismiss()
+            }
+        }
     }
 }

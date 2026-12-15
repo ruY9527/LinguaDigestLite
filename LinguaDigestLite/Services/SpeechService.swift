@@ -72,6 +72,40 @@ class SpeechService: NSObject, ObservableObject {
         super.init()
         synthesizer.delegate = self
         setupAudioSession()
+        observeAudioSessionInterruptions()
+    }
+
+    /// 监听来电/Siri 音频中断与耳机拔出事件，及时暂停朗读并同步锁屏状态
+    private func observeAudioSessionInterruptions() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  let userInfo = notification.userInfo,
+                  let rawType = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+            if type == .began, self.isSpeaking, !self.isPaused {
+                self.pause()
+                NowPlayingService.shared.setPlaying(false)
+            }
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  let userInfo = notification.userInfo,
+                  let rawReason = userInfo[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
+            if reason == .oldDeviceUnavailable, self.isSpeaking, !self.isPaused {
+                self.pause()
+                NowPlayingService.shared.setPlaying(false)
+            }
+        }
     }
     
     // MARK: - 音频会话设置

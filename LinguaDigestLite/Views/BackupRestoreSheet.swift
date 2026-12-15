@@ -14,6 +14,7 @@ struct BackupRestoreSheet: View {
     @State private var pendingRestoreURL: URL?
     @State private var resultMessage: String?
     @State private var showingResult = false
+    @State private var isProcessing = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -34,8 +35,15 @@ struct BackupRestoreSheet: View {
                     Button {
                         performExport()
                     } label: {
-                        Label(L("backup.action.export"), systemImage: "square.and.arrow.up")
+                        HStack {
+                            Label(L("backup.action.export"), systemImage: "square.and.arrow.up")
+                            if isProcessing {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
                     }
+                    .disabled(isProcessing)
                 } footer: {
                     Text(L("backup.export.footer"))
                         .font(.caption)
@@ -47,6 +55,7 @@ struct BackupRestoreSheet: View {
                     } label: {
                         Label(L("backup.action.restore"), systemImage: "square.and.arrow.down")
                     }
+                    .disabled(isProcessing)
                 } footer: {
                     Text(L("backup.restore.footer"))
                         .font(.caption)
@@ -94,22 +103,34 @@ struct BackupRestoreSheet: View {
     }
 
     private func performExport() {
-        switch BackupService.shared.exportBackup() {
-        case .success(let url):
-            UIApplication.shared.presentShareSheet([url])
-        case .failure(let error):
-            resultMessage = error.errorDescription
-            showingResult = true
+        guard !isProcessing else { return }
+        isProcessing = true
+        Task {
+            let result = await BackupService.shared.exportBackupAsync()
+            isProcessing = false
+            switch result {
+            case .success(let url):
+                UIApplication.shared.presentShareSheet([url])
+            case .failure(let error):
+                resultMessage = error.errorDescription
+                showingResult = true
+            }
         }
     }
 
     private func performRestore(from url: URL) {
-        if let error = BackupService.shared.restoreBackup(from: url) {
-            resultMessage = error.errorDescription
-        } else {
-            resultMessage = L("backup.restore.success")
+        guard !isProcessing else { return }
+        isProcessing = true
+        Task {
+            let error = await BackupService.shared.restoreBackupAsync(from: url)
+            isProcessing = false
+            if let error {
+                resultMessage = error.errorDescription
+            } else {
+                resultMessage = L("backup.restore.success")
+            }
+            showingResult = true
+            pendingRestoreURL = nil
         }
-        showingResult = true
-        pendingRestoreURL = nil
     }
 }

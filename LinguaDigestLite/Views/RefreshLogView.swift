@@ -91,10 +91,20 @@ struct RefreshLogView: View {
                 }
             }
 
-            ForEach(groupedLogs) { group in
-                Section(group.date) {
-                    ForEach(group.logs) { log in
-                        LogRowView(log: log)
+            if groupedLogs.isEmpty {
+                Section {
+                    Text(L("empty.noLogs"))
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 20)
+                }
+            } else {
+                ForEach(groupedLogs) { group in
+                    Section(group.date) {
+                        ForEach(group.logs) { log in
+                            LogRowView(log: log)
+                        }
                     }
                 }
             }

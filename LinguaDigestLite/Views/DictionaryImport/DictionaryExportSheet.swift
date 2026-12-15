@@ -12,6 +12,7 @@ struct DictionaryExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedFormat: DictionaryFileFormat = .json
     @State private var isExporting: Bool = false
+    @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -90,6 +91,14 @@ struct DictionaryExportSheet: View {
                     }
                 }
             }
+            .alert(L("common.error"), isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button(L("common.ok"), role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
         }
     }
 
@@ -108,6 +117,7 @@ struct DictionaryExportSheet: View {
             }
         } else {
             isExporting = false
+            errorMessage = L("export.error.generate")
         }
     }
 }

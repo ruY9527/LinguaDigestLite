@@ -70,35 +70,45 @@ final class NowPlayingService {
 
         center.playCommand.addTarget { [weak self] _ in
             guard let self, self.speech.isSpeaking else { return .commandFailed }
-            self.speech.resume()
-            self.setPlaying(true)
+            DispatchQueue.main.async {
+                self.speech.resume()
+                self.setPlaying(true)
+            }
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in
             guard let self, self.speech.isSpeaking else { return .commandFailed }
-            self.speech.pause()
-            self.setPlaying(false)
-            return .success
-        }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            guard let self, self.speech.isSpeaking else { return .commandFailed }
-            if self.speech.isPaused {
-                self.speech.resume()
-                self.setPlaying(true)
-            } else {
+            DispatchQueue.main.async {
                 self.speech.pause()
                 self.setPlaying(false)
             }
             return .success
         }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard let self, self.speech.isSpeaking else { return .commandFailed }
+            DispatchQueue.main.async {
+                if self.speech.isPaused {
+                    self.speech.resume()
+                    self.setPlaying(true)
+                } else {
+                    self.speech.pause()
+                    self.setPlaying(false)
+                }
+            }
+            return .success
+        }
         center.nextTrackCommand.addTarget { [weak self] _ in
             guard let self, self.speech.isSpeaking else { return .commandFailed }
-            self.speech.speakNextSentence()
+            DispatchQueue.main.async {
+                self.speech.speakNextSentence()
+            }
             return .success
         }
         center.previousTrackCommand.addTarget { [weak self] _ in
             guard let self, self.speech.isSpeaking else { return .commandFailed }
-            self.speech.speakPreviousSentence()
+            DispatchQueue.main.async {
+                self.speech.speakPreviousSentence()
+            }
             return .success
         }
     }

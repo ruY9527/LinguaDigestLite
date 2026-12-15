@@ -36,6 +36,7 @@ final class AIService: ObservableObject {
     @Published var errorMessage: String?
 
     private var generation: UInt64 = 0
+    private var activeStreamTask: Task<String?, Never>?
     private lazy var session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 60
@@ -47,6 +48,8 @@ final class AIService: ObservableObject {
 
     func cancel() {
         generation &+= 1
+        activeStreamTask?.cancel()
+        activeStreamTask = nil
         isStreaming = false
     }
 
@@ -81,23 +84,32 @@ final class AIService: ObservableObject {
     // MARK: - 三大能力
 
     func analyzeGrammar(sentence: String, context: String?) async -> String? {
-        let prompt = AISettingsStore.shared.settings.grammarPrompt
+        let settings = AISettingsStore.shared.settings
+        if settings.provider == .deepl {
+            return await stream(prompt: "", userContent: sentence)
+        }
         var user = "Sentence: \(sentence)"
         if let ctx = context, !ctx.isEmpty { user += "\nContext: \(ctx)" }
-        return await stream(prompt: prompt, userContent: user)
+        return await stream(prompt: settings.grammarPrompt, userContent: user)
     }
 
     func explainWordInContext(word: String, sentence: String) async -> String? {
-        let prompt = AISettingsStore.shared.settings.wordPrompt
+        let settings = AISettingsStore.shared.settings
+        if settings.provider == .deepl {
+            return await stream(prompt: "", userContent: "\(word)\n\(sentence)")
+        }
         let user = "Word: \(word)\nSentence: \(sentence)"
-        return await stream(prompt: prompt, userContent: user)
+        return await stream(prompt: settings.wordPrompt, userContent: user)
     }
 
     func summarizeArticle(title: String, content: String) async -> String? {
-        let prompt = AISettingsStore.shared.settings.summaryPrompt
+        let settings = AISettingsStore.shared.settings
         let truncated = String(content.prefix(12000))
+        if settings.provider == .deepl {
+            return await stream(prompt: "", userContent: "\(title)\n\n\(truncated)")
+        }
         let user = "Title: \(title)\n\nArticle:\n\(truncated)"
-        return await stream(prompt: prompt, userContent: user)
+        return await stream(prompt: settings.summaryPrompt, userContent: user)
     }
 
     // MARK: - 流式核心
@@ -115,55 +127,64 @@ final class AIService: ObservableObject {
         streamedText = ""
         errorMessage = nil
         isStreaming = true
-        defer { if generation == myGen { isStreaming = false } }
 
-        do {
-            if settings.provider == .deepl {
-                // DeepL 无标准 SSE，走非流式翻译
-                let text = try await deeplTranslate(text: userContent, settings: settings, key: key)
-                if generation == myGen { streamedText = text }
-                return text
-            }
-            let request = try makeStreamRequest(settings: settings, key: key, system: prompt, user: userContent)
-            let (bytes, response) = try await session.bytes(for: request)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if code < 200 || code >= 300 {
-                //  drains 错误体以便诊断，但直接抛状态码
-                throw AIError.http(code)
-            }
-
-            var accumulated = ""
-            for try await line in bytes.lines {
-                if generation != myGen { return nil }
-                guard line.hasPrefix("data:") else { continue }
-                let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-                if payload == "[DONE]" { break }
-                guard let data = payload.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-                if settings.provider == .anthropic,
-                   let type = json["type"] as? String, type == "error",
-                   let errObj = json["error"] as? [String: Any],
-                   let msg = errObj["message"] as? String {
-                    throw AIError.network(msg)
-                }
-                let piece = extractDelta(json, provider: settings.provider)
-                if !piece.isEmpty {
-                    accumulated += piece
-                    streamedText = accumulated
+        let task = Task<String?, Never> { [weak self] in
+            guard let self else { return nil }
+            defer {
+                if self.generation == myGen {
+                    self.isStreaming = false
+                    self.activeStreamTask = nil
                 }
             }
-            return accumulated
-        } catch is CancellationError {
-            return nil
-        } catch let urlErr as URLError where urlErr.code == .cancelled {
-            return nil
-        } catch let e as AIError {
-            if generation == myGen { errorMessage = e.errorDescription }
-            return nil
-        } catch {
-            if generation == myGen { errorMessage = AIError.network(error.localizedDescription).errorDescription }
-            return nil
+
+            do {
+                if settings.provider == .deepl {
+                    let text = try await self.deeplTranslate(text: userContent, settings: settings, key: key)
+                    if self.generation == myGen { self.streamedText = text }
+                    return text
+                }
+                let request = try self.makeStreamRequest(settings: settings, key: key, system: prompt, user: userContent)
+                let (bytes, response) = try await self.session.bytes(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if code < 200 || code >= 300 {
+                    throw AIError.http(code)
+                }
+
+                var accumulated = ""
+                for try await line in bytes.lines {
+                    if self.generation != myGen || Task.isCancelled { return nil }
+                    guard line.hasPrefix("data:") else { continue }
+                    let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                    if payload == "[DONE]" { break }
+                    guard let data = payload.data(using: .utf8),
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                    if settings.provider == .anthropic,
+                       let type = json["type"] as? String, type == "error",
+                       let errObj = json["error"] as? [String: Any],
+                       let msg = errObj["message"] as? String {
+                        throw AIError.network(msg)
+                    }
+                    let piece = self.extractDelta(json, provider: settings.provider)
+                    if !piece.isEmpty {
+                        accumulated += piece
+                        self.streamedText = accumulated
+                    }
+                }
+                return accumulated
+            } catch is CancellationError {
+                return nil
+            } catch let urlErr as URLError where urlErr.code == .cancelled {
+                return nil
+            } catch let e as AIError {
+                if self.generation == myGen { self.errorMessage = e.errorDescription }
+                return nil
+            } catch {
+                if self.generation == myGen { self.errorMessage = AIError.network(error.localizedDescription).errorDescription }
+                return nil
+            }
         }
+        activeStreamTask = task
+        return await task.value
     }
 
     /// 校验 AI 接口地址：仅允许 https://（本地调试放行 localhost / 127.0.0.1），避免 API Key 明文传输

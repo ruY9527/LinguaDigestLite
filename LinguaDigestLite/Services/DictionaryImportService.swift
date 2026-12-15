@@ -181,12 +181,15 @@ class DictionaryImportService: NSObject, ObservableObject {
     
     // MARK: - 文件导入
     
-    /// 导入词典文件
+    /// 导入词典文件（防并发重入）
     func importDictionary(
         from url: URL,
         mode: DictionaryImportMode,
         completion: @escaping (DictionaryImportResult) -> Void
     ) {
+        if isImporting {
+            return
+        }
         DispatchQueue.main.async {
             self.isImporting = true
             self.importProgress = 0.0
@@ -763,12 +766,18 @@ class DictionaryImportService: NSObject, ObservableObject {
             
         case .txt:
             let lines: [String] = customEntries.map { (entry: DictionaryEntry) -> String in
+                let sanitize: (String) -> String = { raw in
+                    raw.replacingOccurrences(of: "|", with: "/")
+                        .replacingOccurrences(of: "\r\n", with: " ")
+                        .replacingOccurrences(of: "\n", with: " ")
+                        .replacingOccurrences(of: "\r", with: " ")
+                }
                 let fields: [String] = [
-                    entry.word,
-                    entry.phoneticUS ?? "",
-                    entry.partOfSpeech ?? "",
-                    entry.definition ?? "",
-                    entry.example ?? ""
+                    sanitize(entry.word),
+                    sanitize(entry.phoneticUS ?? ""),
+                    sanitize(entry.partOfSpeech ?? ""),
+                    sanitize(entry.definition ?? ""),
+                    sanitize(entry.example ?? "")
                 ]
                 return fields.joined(separator: "|")
             }

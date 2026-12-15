@@ -25,6 +25,8 @@ struct SettingsView: View {
     @State private var showingClearConfirmation: Bool = false
     // P2-01: 重置所有设置二次确认
     @State private var showingResetConfirmation: Bool = false
+    @State private var showingNotificationDeniedAlert: Bool = false
+    @State private var showingTestNotificationSentAlert: Bool = false
     // P1-03: AI 设置面板
     @State private var showingAISettings: Bool = false
     // P2-01: 数据备份与恢复
@@ -105,6 +107,19 @@ struct SettingsView: View {
                 }
             } message: {
                 Text(L("alert.confirmResetMsg"))
+            }
+            .alert(L("setting.dailyReminder"), isPresented: $showingNotificationDeniedAlert) {
+                Button(L("common.cancel"), role: .cancel) {}
+                Button(L("tab.settings")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+            } message: {
+                Text(L("error.unknown"))
+            }
+            .alert(L("action.sendTestReminder"), isPresented: $showingTestNotificationSentAlert) {
+                Button(L("common.ok"), role: .cancel) {}
             }
         }
     }
@@ -266,7 +281,7 @@ struct SettingsView: View {
                                     reviewCount: reviewCount
                                 ) { _ in }
                             } else {
-                                print("通知权限被拒绝: \(error?.localizedDescription ?? "unknown")")
+                                showingNotificationDeniedAlert = true
                             }
                         }
                     } else {
@@ -320,7 +335,7 @@ struct SettingsView: View {
                 Button {
                     NotificationService.shared.sendTestNotification { success in
                         if success {
-                            print("测试通知已发送，5秒后收到")
+                            showingTestNotificationSentAlert = true
                         }
                     }
                 } label: {

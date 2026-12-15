@@ -2,6 +2,7 @@ import Foundation
 import Combine
 
 /// RSS源管理ViewModel
+@MainActor
 class FeedViewModel: ObservableObject {
     @Published var feeds: [Feed] = []
     @Published var isLoading: Bool = false
@@ -15,7 +16,6 @@ class FeedViewModel: ObservableObject {
 
     private let feedService = FeedService.shared
     private let databaseManager = DatabaseManager.shared
-    private var cancellables = Set<AnyCancellable>()
     private let maxConcurrency = 3
 
     init() {

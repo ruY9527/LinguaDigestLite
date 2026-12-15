@@ -41,6 +41,7 @@
 		AA1B2C3D4E5F6A7B8C9D0E1F /* DictionaryEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2C3D4E5F6A7B8C9D0E1F2A /* DictionaryEntry.swift */; };
 		CC2D0E1F2A3B4C5D6E7F8A9B /* ecdict.db in Resources */ = {isa = PBXBuildFile; fileRef = CC1D0E1F2A3B4C5D6E7F8A9B /* ecdict.db */; };
 		L10N_BUILD_FILE /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = L10N_FILE_REF; };
+		UIEX_BUILD_FILE /* UIExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = UIEX_FILE_REF; };
 		L10N_STRINGS_BUILD /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = L10N_VARIANT_GROUP; };
 		P2IPLBUILD /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = P2IPLVARIANT; };
 		SH000002 /* SQLiteHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = SH000001; };
@@ -142,6 +143,7 @@
 		A2000022 /* RefreshLogEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshLogEntry.swift; sourceTree = "<group>"; };
 		CC1D0E1F2A3B4C5D6E7F8A9B /* ecdict.db */ = {isa = PBXFileReference; lastKnownFileType = file; path = ecdict.db; sourceTree = "<group>"; };
 		L10N_FILE_REF /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
+		UIEX_FILE_REF /* UIExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIExtensions.swift; sourceTree = "<group>"; };
 		SH000001 /* SQLiteHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteHelper.swift; sourceTree = "<group>"; };
 		SQL00001 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		L10N_EN_REF /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -418,6 +420,7 @@
 			isa = PBXGroup;
 			children = (
 				L10N_FILE_REF /* L10n.swift */,
+				UIEX_FILE_REF /* UIExtensions.swift */,
 				SH000001 /* SQLiteHelper.swift */,
 			);
 			path = Utils;
@@ -536,6 +539,7 @@
 				A1000022 /* RefreshLogView.swift in Sources */,
 				A1000023 /* TextTranslationViewModel.swift in Sources */,
 				L10N_BUILD_FILE /* L10n.swift in Sources */,
+				UIEX_BUILD_FILE /* UIExtensions.swift in Sources */,
 				A1000024 /* SavedSentence.swift in Sources */,
 				A1000025 /* SentenceViewModel.swift in Sources */,
 				A1000026 /* SentenceDetailView.swift in Sources */,

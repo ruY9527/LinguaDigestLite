@@ -5,10 +5,24 @@ extension DatabaseManager {
 
     func insertArticle(_ article: Article) throws {
         try db?.execute("""
-            INSERT OR REPLACE INTO articles
+            INSERT INTO articles
             (id, feedId, title, link, author, summary, content, htmlContent,
              imageUrl, publishedAt, fetchedAt, isRead, isFavorite, readingProgress)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                feedId = excluded.feedId,
+                title = excluded.title,
+                link = excluded.link,
+                author = excluded.author,
+                summary = excluded.summary,
+                content = excluded.content,
+                htmlContent = excluded.htmlContent,
+                imageUrl = excluded.imageUrl,
+                publishedAt = excluded.publishedAt,
+                fetchedAt = excluded.fetchedAt,
+                isRead = excluded.isRead,
+                isFavorite = excluded.isFavorite,
+                readingProgress = excluded.readingProgress
         """, params: [
             article.id.uuidString, article.feedId?.uuidString as Any,
             article.title, article.link,

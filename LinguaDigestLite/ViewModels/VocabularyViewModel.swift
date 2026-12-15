@@ -105,19 +105,42 @@ class VocabularyViewModel: ObservableObject {
         }
     }
 
+    /// 缓存各分类生词数与全量总数，避免视图渲染期查 SQLite
+    @Published private(set) var categoryCounts: [UUID: Int] = [:]
+    @Published private(set) var totalVocabularyCount: Int = 0
+
+    /// 已尝试过离线释义回填的词条 ID（生命周期内记忆化，避免反复查询无离线词条的单词）
+    private var attemptedBackfillWordIds = Set<UUID>()
+    private var backfillTask: Task<Void, Never>?
+
     /// 加载所有生词
     func loadVocabulary() {
+        let allWords = databaseManager.fetchAllVocabulary()
+        totalVocabularyCount = allWords.count
+        hasAnyVocabulary = !allWords.isEmpty
+
+        var counts: [UUID: Int] = [:]
+        for word in allWords {
+            for cid in word.categoryIds {
+                counts[cid, default: 0] += 1
+            }
+        }
+        categoryCounts = counts
+
         let categoryId = selectedCategory?.isAllCategory == true ? nil : selectedCategory?.id
-        vocabulary = databaseManager.fetchVocabulary(for: categoryId)
-        hasAnyVocabulary = categoryId == nil ? !vocabulary.isEmpty : databaseManager.vocabularyCount(for: nil) > 0
+        if let categoryId {
+            vocabulary = allWords.filter { $0.belongs(to: categoryId) }
+        } else {
+            vocabulary = allWords
+        }
 
         guard !vocabulary.isEmpty else {
             todayReviewWords = []
             return
         }
 
-        backfillVocabularyDefinitionsIfNeeded()
-        todayReviewWords = databaseManager.fetchTodayReviewVocabulary(for: categoryId)
+        scheduleBackfillVocabularyDefinitionsIfNeeded()
+        todayReviewWords = vocabulary.filter { $0.needsReviewToday }
     }
 
     /// 下拉刷新：重新加载分类和生词数据
@@ -458,12 +481,12 @@ class VocabularyViewModel: ObservableObject {
         return Double(masteredVocabularyCount) / Double(vocabulary.count)
     }
 
-    /// 获取分类的生词数量
+    /// 获取分类的生词数量（O(1) 读取缓存，不在渲染期查 SQLite）
     func vocabularyCountForCategory(_ category: VocabularyCategory) -> Int {
         if category.isAllCategory {
-            return databaseManager.vocabularyCount(for: nil)
+            return totalVocabularyCount
         }
-        return databaseManager.vocabularyCount(for: category.id)
+        return categoryCounts[category.id] ?? 0
     }
 
     private var allCategory: VocabularyCategory? {
@@ -485,54 +508,71 @@ class VocabularyViewModel: ObservableObject {
         )
     }
 
-    /// 为历史数据补全缺失的释义，避免生词本点击后无内容可展示。
-    /// P0-06: 仅记录真正变更的词条，一次静默批量写回，杜绝通知风暴。
-    private func backfillVocabularyDefinitionsIfNeeded() {
-        var updatedItems: [Vocabulary] = []
-
-        for index in vocabulary.indices {
-            var item = vocabulary[index]
-            var changed = false
-
-            if item.definition?.isEmpty ?? true,
-               let definition = dictionaryService.getDefinition(for: item.word),
-               !definition.isEmpty {
-                item.definition = definition
-                changed = true
-            }
-
-            if item.partOfSpeech?.isEmpty ?? true,
-               let partOfSpeech = dictionaryService.getPartOfSpeechFromDictionary(for: item.word) {
-                item.partOfSpeech = partOfSpeech
-                changed = true
-            }
-
-            // 补全按词性分组的释义
-            if item.groupedDefinitions == nil || item.groupedDefinitions?.isEmpty == true {
-                let grouped = dictionaryService.getGroupedDefinitions(for: item.word)
-                if !grouped.isEmpty {
-                    item.groupedDefinitions = grouped.map { PosDefinitions(pos: $0.pos, definitions: $0.definitions) }
-                    changed = true
-                }
-            }
-
-            // 补全英文释义
-            if item.englishDefinition == nil || item.englishDefinition?.isEmpty == true {
-                if let englishDef = dictionaryService.getEnglishDefinition(for: item.word) {
-                    item.englishDefinition = englishDef
-                    changed = true
-                }
-            }
-
-            if changed {
-                vocabulary[index] = item
-                updatedItems.append(item)
-            }
+    /// 后台异步 + 记忆化补全历史生词缺失释义，避免在 @MainActor 同步查词卡顿。
+    private func scheduleBackfillVocabularyDefinitionsIfNeeded() {
+        let pending = vocabulary.filter { item in
+            guard !attemptedBackfillWordIds.contains(item.id) else { return false }
+            let missingDef = item.definition?.isEmpty ?? true
+            let missingPos = item.partOfSpeech?.isEmpty ?? true
+            let missingGrouped = item.groupedDefinitions?.isEmpty ?? true
+            let missingEn = item.englishDefinition?.isEmpty ?? true
+            return missingDef || missingPos || missingGrouped || missingEn
+        }
+        guard !pending.isEmpty else { return }
+        for item in pending {
+            attemptedBackfillWordIds.insert(item.id)
         }
 
-        // 单事务静默写入；@Published 数组更新已在主线程进行，无需触发通知重载。
-        if !updatedItems.isEmpty {
-            databaseManager.updateVocabularyBatch(updatedItems, notify: false)
+        let dictService = self.dictionaryService
+        let dbManager = self.databaseManager
+        backfillTask?.cancel()
+        backfillTask = Task.detached(priority: .utility) { [weak self] in
+            var updatedItems: [Vocabulary] = []
+            for var item in pending {
+                if Task.isCancelled { return }
+                var changed = false
+
+                if item.definition?.isEmpty ?? true,
+                   let definition = dictService.getDefinition(for: item.word),
+                   !definition.isEmpty {
+                    item.definition = definition
+                    changed = true
+                }
+                if item.partOfSpeech?.isEmpty ?? true,
+                   let partOfSpeech = dictService.getPartOfSpeechFromDictionary(for: item.word) {
+                    item.partOfSpeech = partOfSpeech
+                    changed = true
+                }
+                if item.groupedDefinitions == nil || item.groupedDefinitions?.isEmpty == true {
+                    let grouped = dictService.getGroupedDefinitions(for: item.word)
+                    if !grouped.isEmpty {
+                        item.groupedDefinitions = grouped.map { PosDefinitions(pos: $0.pos, definitions: $0.definitions) }
+                        changed = true
+                    }
+                }
+                if item.englishDefinition == nil || item.englishDefinition?.isEmpty == true {
+                    if let englishDef = dictService.getEnglishDefinition(for: item.word) {
+                        item.englishDefinition = englishDef
+                        changed = true
+                    }
+                }
+                if changed {
+                    updatedItems.append(item)
+                }
+            }
+
+            guard !updatedItems.isEmpty, !Task.isCancelled else { return }
+            dbManager.updateVocabularyBatch(updatedItems, notify: false)
+
+            let updatedMap = Dictionary(uniqueKeysWithValues: updatedItems.map { ($0.id, $0) })
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for idx in self.vocabulary.indices {
+                    if let replacement = updatedMap[self.vocabulary[idx].id] {
+                        self.vocabulary[idx] = replacement
+                    }
+                }
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ struct DictionaryImportSheet: View {
     @State private var showingFilePicker: Bool = false
     @State private var selectedFileURL: URL?
     @State private var isImporting: Bool = false
+    @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -143,8 +144,16 @@ struct DictionaryImportSheet: View {
                 case .success(let urls):
                     selectedFileURL = urls.first
                 case .failure(let error):
-                    print("选择文件失败: \(error)")
+                    errorMessage = error.localizedDescription
                 }
+            }
+            .alert(L("common.error"), isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button(L("common.ok"), role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
             }
         }
     }

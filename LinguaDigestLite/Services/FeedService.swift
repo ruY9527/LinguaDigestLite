@@ -189,10 +189,15 @@ class FeedService {
         return (resolvedTitle, content, summary)
     }
 
-    /// 从HTML提取文章正文
+    /// 从HTML提取文章正文（仅对已知专用站点同时对比专用提取与通用提取，避免普通站点重复解析两次）
     private func extractArticleContent(from html: String, url: String) -> (content: String, htmlContent: String?) {
-        let specialized = HTMLContentExtractor.extractMainContent(from: html, url: url)
-        let generic = HTMLContentExtractor.extractGenericContent(from: html)
+        let lowerURL = url.lowercased()
+        let isSpecializedSite = lowerURL.contains("bbc.com") || lowerURL.contains("bbc.co.uk")
+            || lowerURL.contains("theguardian.com") || lowerURL.contains("npr.org")
+            || lowerURL.contains("technologyreview.com")
+
+        let primary = HTMLContentExtractor.extractMainContent(from: html, url: url)
+        let secondary = isSpecializedSite ? HTMLContentExtractor.extractGenericContent(from: html) : ""
         let metaDescription = extractMetaContent(
             from: html,
             keys: [
@@ -202,7 +207,7 @@ class FeedService {
             ]
         )
 
-        let candidates = [specialized, generic, metaDescription]
+        let candidates = [primary, secondary, metaDescription]
             .map { normalizeArticleText($0) }
             .filter { !$0.isEmpty }
 

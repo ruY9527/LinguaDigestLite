@@ -128,102 +128,105 @@ struct ArticleListView: View {
         }
     }
 
-    /// 筛选栏
+    /// 筛选栏（支持小屏/大字号水平滚动，避免按钮溢出裁切）
     private var filterBar: some View {
-        HStack(spacing: 12) {
-            // 全部按钮
-            FilterButton(
-                title: L("filter.all"),
-                isSelected: !viewModel.showingFavoritesOnly && !viewModel.showingUnreadOnly && viewModel.selectedFeedId == nil,
-                count: viewModel.totalCount
-            ) {
-                viewModel.showAll()
-            }
-
-            // 未读按钮
-            FilterButton(
-                title: L("filter.unread"),
-                isSelected: viewModel.showingUnreadOnly,
-                count: viewModel.unreadCount
-            ) {
-                viewModel.showUnread()
-            }
-
-            // 收藏按钮
-            FilterButton(
-                title: L("filter.favorites"),
-                isSelected: viewModel.showingFavoritesOnly,
-                count: viewModel.favoriteCount
-            ) {
-                viewModel.showFavorites()
-            }
-
-            Spacer()
-
-            // P0-04: 按源筛选
-            Menu {
-                Button {
-                    viewModel.selectFeed(feedId: nil)
-                } label: {
-                    Label(L("filter.allSources"), systemImage: viewModel.selectedFeedId == nil ? "checkmark.circle.fill" : "circle")
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                // 全部按钮
+                FilterButton(
+                    title: L("filter.all"),
+                    isSelected: !viewModel.showingFavoritesOnly && !viewModel.showingUnreadOnly && viewModel.selectedFeedId == nil,
+                    count: viewModel.totalCount
+                ) {
+                    viewModel.showAll()
                 }
+
+                // 未读按钮
+                FilterButton(
+                    title: L("filter.unread"),
+                    isSelected: viewModel.showingUnreadOnly,
+                    count: viewModel.unreadCount
+                ) {
+                    viewModel.showUnread()
+                }
+
+                // 收藏按钮
+                FilterButton(
+                    title: L("filter.favorites"),
+                    isSelected: viewModel.showingFavoritesOnly,
+                    count: viewModel.favoriteCount
+                ) {
+                    viewModel.showFavorites()
+                }
+
                 Divider()
-                ForEach(feedViewModel.feeds) { feed in
+                    .frame(height: 18)
+
+                // P0-04: 按源筛选
+                Menu {
                     Button {
-                        viewModel.selectFeed(feedId: feed.id)
+                        viewModel.selectFeed(feedId: nil)
                     } label: {
-                        Label(feed.title, systemImage: viewModel.selectedFeedId == feed.id ? "checkmark.circle.fill" : "circle")
+                        Label(L("filter.allSources"), systemImage: viewModel.selectedFeedId == nil ? "checkmark.circle.fill" : "circle")
                     }
-                }
-            } label: {
-                Image(systemName: "folder")
-                    .foregroundColor(viewModel.selectedFeedId == nil ? .blue : .orange)
-            }
-            .accessibilityLabel(L("filter.bySource"))
-
-            // P0-04: 一键把当前筛选范围全部标为已读
-            Button {
-                _ = viewModel.markAllAsRead()
-                showingMarkAllDone = true
-            } label: {
-                Image(systemName: "checkmark.double")
-                    .foregroundColor(.blue)
-            }
-            .accessibilityLabel(L("action.markAllRead"))
-
-            // 刷新按钮（FIX-04: 与下拉刷新一致，强制拉取并在主线程刷新列表）
-            Button {
-                Task {
-                    await feedViewModel.refreshAllFeeds(force: true)
-                    await MainActor.run {
-                        viewModel.loadArticles()
+                    Divider()
+                    ForEach(feedViewModel.feeds) { feed in
+                        Button {
+                            viewModel.selectFeed(feedId: feed.id)
+                        } label: {
+                            Label(feed.title, systemImage: viewModel.selectedFeedId == feed.id ? "checkmark.circle.fill" : "circle")
+                        }
                     }
+                } label: {
+                    Image(systemName: "folder")
+                        .foregroundColor(viewModel.selectedFeedId == nil ? .blue : .orange)
                 }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .foregroundColor(.blue)
-            }
+                .accessibilityLabel(L("filter.bySource"))
 
-            // P1-04: 导入任意英文网页文章
-            Button {
-                showingImportURL = true
-            } label: {
-                Image(systemName: "arrow.down.doc")
-                    .foregroundColor(.blue)
-            }
-            .accessibilityLabel(L("webImport.title"))
+                // P0-04: 一键把当前筛选范围全部标为已读
+                Button {
+                    _ = viewModel.markAllAsRead()
+                    showingMarkAllDone = true
+                } label: {
+                    Image(systemName: "checkmark.double")
+                        .foregroundColor(.blue)
+                }
+                .accessibilityLabel(L("action.markAllRead"))
 
-            // P3-01: 导入本地文本 / Markdown / 剪贴板
-            Button {
-                showingImportLocal = true
-            } label: {
-                Image(systemName: "doc.text")
-                    .foregroundColor(.blue)
+                // 刷新按钮（FIX-04: 与下拉刷新一致，强制拉取并在主线程刷新列表）
+                Button {
+                    Task {
+                        await feedViewModel.refreshAllFeeds(force: true)
+                        await MainActor.run {
+                            viewModel.loadArticles()
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundColor(.blue)
+                }
+
+                // P1-04: 导入任意英文网页文章
+                Button {
+                    showingImportURL = true
+                } label: {
+                    Image(systemName: "arrow.down.doc")
+                        .foregroundColor(.blue)
+                }
+                .accessibilityLabel(L("webImport.title"))
+
+                // P3-01: 导入本地文本 / Markdown / 剪贴板
+                Button {
+                    showingImportLocal = true
+                } label: {
+                    Image(systemName: "doc.text")
+                        .foregroundColor(.blue)
+                }
+                .accessibilityLabel(L("localImport.title"))
             }
-            .accessibilityLabel(L("localImport.title"))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .background(Color(UIColor.systemBackground))
     }
 
@@ -237,10 +240,11 @@ struct ArticleListView: View {
                 contextualEmptyState
             } else {
                 List {
+                    let feedMap = feedsById
                     ForEach(viewModel.articles, id: \.id) { article in
                         ArticleRowView(
                             article: article,
-                            feeds: feedViewModel.feeds,
+                            sourceFeed: article.feedId.flatMap { feedMap[$0] },
                             showingSourceInfo: showingSourceInfoArticle?.id == article.id,
                             onSourceInfoTap: { position in
                                 // 关闭其他悬浮卡片，显示当前文章的
@@ -581,19 +585,11 @@ struct FilterButton: View {
 /// 文章行视图
 struct ArticleRowView: View {
     let article: Article
-    let feeds: [Feed]
+    let sourceFeed: Feed?
     let showingSourceInfo: Bool
     let onSourceInfoTap: (CGPoint) -> Void
-    
-    /// 获取文章来源信息
-    private var sourceFeed: Feed? {
-        if let feedId = article.feedId {
-            return feeds.first { $0.id == feedId }
-        }
-        return nil
-    }
-    
-    /// 来源名称
+
+    /// 来源名称（O(1) 直接读取已解析的 sourceFeed）
     private var sourceName: String {
         sourceFeed?.title ?? L("source.unknown")
     }

@@ -176,3 +176,6 @@ Temporary Items
 
 # Downloaded files
 download/
+
+# Local AI tool configs
+.qwen/

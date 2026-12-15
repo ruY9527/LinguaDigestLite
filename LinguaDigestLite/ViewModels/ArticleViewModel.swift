@@ -9,6 +9,7 @@ import Foundation
 import Combine
 
 /// 文章列表ViewModel
+@MainActor
 class ArticleViewModel: ObservableObject {
     @Published var articles: [Article] = []
     @Published var isLoading: Bool = false
@@ -24,7 +25,6 @@ class ArticleViewModel: ObservableObject {
 
     private let databaseManager = DatabaseManager.shared
     private let feedService = FeedService.shared
-    private var cancellables = Set<AnyCancellable>()
 
     init() {
         loadArticles()

@@ -233,7 +233,9 @@ class NotificationService: NSObject {
         if #available(iOS 16.0, *) {
             notificationCenter.setBadgeCount(0, withCompletionHandler: nil)
         } else {
-            UIApplication.shared.applicationIconBadgeNumber = 0
+            DispatchQueue.main.async {
+                UIApplication.shared.applicationIconBadgeNumber = 0
+            }
         }
     }
     

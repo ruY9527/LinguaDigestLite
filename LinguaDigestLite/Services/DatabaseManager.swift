@@ -4,7 +4,21 @@ import Foundation
 class DatabaseManager {
     static let shared = DatabaseManager()
 
-    var db: SQLiteHelper?
+    private let dbAccessLock = NSLock()
+    private var _db: SQLiteHelper?
+    /// 线程安全的数据库句柄访问器，防止备份恢复切换句柄期间与后台读写竞态
+    var db: SQLiteHelper? {
+        get {
+            dbAccessLock.lock()
+            defer { dbAccessLock.unlock() }
+            return _db
+        }
+        set {
+            dbAccessLock.lock()
+            _db = newValue
+            dbAccessLock.unlock()
+        }
+    }
     let dbPath: String
     // P0-01: removed the scattered `articleQueue`. SQLiteHelper now serializes
     // every access to the single handle via its own recursive lock, so all
@@ -90,6 +104,14 @@ class DatabaseManager {
         """)
 
         try db?.execute("""
+            CREATE INDEX IF NOT EXISTS idx_articles_favorite ON articles(isFavorite)
+        """)
+
+        try db?.execute("""
+            CREATE INDEX IF NOT EXISTS idx_articles_read ON articles(isRead)
+        """)
+
+        try db?.execute("""
             CREATE TABLE IF NOT EXISTS vocabulary (
                 id TEXT PRIMARY KEY,
                 word TEXT NOT NULL,
@@ -122,6 +144,10 @@ class DatabaseManager {
         """)
 
         try db?.execute("""
+            CREATE INDEX IF NOT EXISTS idx_vocab_review ON vocabulary(nextReviewDate)
+        """)
+
+        try db?.execute("""
             CREATE TABLE IF NOT EXISTS categories (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -149,6 +175,10 @@ class DatabaseManager {
 
         try db?.execute("""
             CREATE INDEX IF NOT EXISTS idx_logs_feedId ON refresh_logs(feedId)
+        """)
+
+        try db?.execute("""
+            CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON refresh_logs(timestamp)
         """)
 
         try db?.execute("""

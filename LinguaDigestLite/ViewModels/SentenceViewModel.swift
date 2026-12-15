@@ -9,6 +9,7 @@ import Foundation
 import Combine
 
 /// 收藏句子管理 ViewModel
+@MainActor
 class SentenceViewModel: ObservableObject {
     @Published var sentences: [SavedSentence] = []
     @Published var categories: [VocabularyCategory] = []
@@ -18,6 +19,9 @@ class SentenceViewModel: ObservableObject {
     @Published var currentEditSentence: SavedSentence?
     /// P0-04: 携带段落/字符偏移/高亮文本的原文导航目标
     @Published var navigationTarget: ArticleNavigationTarget?
+    /// 缓存分类句数与总数，避免 SwiftUI body 渲染期反复查询 SQLite
+    @Published private(set) var categoryCounts: [UUID: Int] = [:]
+    @Published private(set) var totalSentenceCount: Int = 0
 
     private let databaseManager = DatabaseManager.shared
     private var cancellables = Set<AnyCancellable>()
@@ -42,10 +46,21 @@ class SentenceViewModel: ObservableObject {
     }
 
     func loadSentences() {
+        let allSentences = databaseManager.fetchAllSentences()
+        totalSentenceCount = allSentences.count
+
+        var counts: [UUID: Int] = [:]
+        for sentence in allSentences {
+            for cid in sentence.categoryIds {
+                counts[cid, default: 0] += 1
+            }
+        }
+        categoryCounts = counts
+
         if let categoryId = selectedCategory?.id {
-            sentences = databaseManager.fetchSentences(for: categoryId)
+            sentences = allSentences.filter { $0.belongs(to: categoryId) }
         } else {
-            sentences = databaseManager.fetchAllSentences()
+            sentences = allSentences
         }
     }
 
@@ -60,30 +75,26 @@ class SentenceViewModel: ObservableObject {
         loadSentences()
     }
 
-    // MARK: - 句子操作
+    // MARK: - 句子操作（数据库写入后会广播 .sentenceDidChange 自动触发刷新，避免双刷）
 
     func deleteSentence(_ sentence: SavedSentence) {
         databaseManager.deleteSentence(sentence)
-        loadSentences()
     }
 
     func updateSentence(_ sentence: SavedSentence) {
         databaseManager.updateSentence(sentence)
-        loadSentences()
     }
 
     func updateNotes(for sentence: SavedSentence, notes: String) {
         var updated = sentence
         updated.notes = notes.isEmpty ? nil : notes
         databaseManager.updateSentence(updated)
-        loadSentences()
     }
 
     func updateTranslation(for sentence: SavedSentence, translation: String) {
         var updated = sentence
         updated.translation = translation.isEmpty ? nil : translation
         databaseManager.updateSentence(updated)
-        loadSentences()
     }
 
     // MARK: - 搜索和筛选
@@ -102,11 +113,8 @@ class SentenceViewModel: ObservableObject {
     // MARK: - 统计
 
     func sentenceCount(for categoryId: UUID? = nil) -> Int {
-        databaseManager.sentenceCount(for: categoryId)
-    }
-
-    var totalSentenceCount: Int {
-        databaseManager.sentenceCount()
+        guard let categoryId else { return totalSentenceCount }
+        return categoryCounts[categoryId] ?? 0
     }
 
     // MARK: - 跳转到原文
