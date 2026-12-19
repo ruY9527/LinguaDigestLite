@@ -262,20 +262,60 @@ struct VocabularyRowView: View {
 
     @ViewBuilder
     private var exampleSection: some View {
-        if let example = vocabulary.contextSnippet {
-            VStack(alignment: .leading, spacing: 4) {
+        let contexts = vocabulary.allContexts
+        if !contexts.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
                 if isExpanded {
-                    Text(L("section.originalContext"))
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
+                    HStack(spacing: 6) {
+                        Text(L("section.originalContext"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.secondary)
+                        if contexts.count > 1 {
+                            Text(String(format: L("vocab.contextCountBadge"), contexts.count))
+                                .font(.caption2)
+                                .foregroundColor(.blue)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.blue.opacity(0.1))
+                                .cornerRadius(4)
+                        }
+                    }
 
-                Text(example)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .italic()
-                    .lineLimit(isExpanded ? 3 : 1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(Array(contexts.enumerated()), id: \.element.id) { idx, item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(contexts.count > 1 ? "\(idx + 1). \(item.sentence)" : item.sentence)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .italic()
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if let title = item.articleTitle, !title.isEmpty {
+                                Text("— \(title)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary.opacity(0.8))
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Text(contexts[0].sentence)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .italic()
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if contexts.count > 1 {
+                            Text("+\(contexts.count - 1)")
+                                .font(.caption2.weight(.medium))
+                                .foregroundColor(.blue)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.blue.opacity(0.12))
+                                .cornerRadius(4)
+                        }
+                    }
+                }
             }
             .frame(maxWidth: .infinity)
         }

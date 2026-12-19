@@ -7,8 +7,9 @@ extension DatabaseManager {
         try db?.execute("""
             INSERT INTO articles
             (id, feedId, title, link, author, summary, content, htmlContent,
-             imageUrl, publishedAt, fetchedAt, isRead, isFavorite, readingProgress)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             imageUrl, publishedAt, fetchedAt, isRead, isFavorite, readingProgress,
+             wordCount, difficultyRate)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 feedId = excluded.feedId,
                 title = excluded.title,
@@ -22,7 +23,9 @@ extension DatabaseManager {
                 fetchedAt = excluded.fetchedAt,
                 isRead = excluded.isRead,
                 isFavorite = excluded.isFavorite,
-                readingProgress = excluded.readingProgress
+                readingProgress = excluded.readingProgress,
+                wordCount = CASE WHEN excluded.wordCount > 0 THEN excluded.wordCount ELSE articles.wordCount END,
+                difficultyRate = CASE WHEN excluded.difficultyRate >= 0 THEN excluded.difficultyRate ELSE articles.difficultyRate END
         """, params: [
             article.id.uuidString, article.feedId?.uuidString as Any,
             article.title, article.link,
@@ -32,7 +35,9 @@ extension DatabaseManager {
             article.publishedAt?.timeIntervalSince1970 as Any,
             article.fetchedAt.timeIntervalSince1970,
             article.isRead ? 1 : 0, article.isFavorite ? 1 : 0,
-            article.readingProgress
+            article.readingProgress,
+            article.wordCount,
+            article.difficultyRate
         ])
     }
 
@@ -65,6 +70,14 @@ extension DatabaseManager {
 
     func fetchUnreadArticles() -> [Article] {
         guard let rows = try? db?.query("SELECT * FROM articles WHERE isRead = 0 ORDER BY publishedAt DESC") else { return [] }
+        return rows.compactMap(articleFromRow)
+    }
+
+    /// P3-03: 筛选适合当前词汇量（i+1: 生词率 3%–12%）的未读文章
+    func fetchIdealDifficultyArticles() -> [Article] {
+        guard let rows = try? db?.query(
+            "SELECT * FROM articles WHERE isRead = 0 AND difficultyRate >= 0.03 AND difficultyRate <= 0.12 ORDER BY publishedAt DESC, fetchedAt DESC"
+        ) else { return [] }
         return rows.compactMap(articleFromRow)
     }
 
@@ -201,6 +214,14 @@ extension DatabaseManager {
         _ = try? db?.execute("UPDATE articles SET readingProgress = ? WHERE id = ?", params: [progress, article.id.uuidString])
     }
 
+    /// P3-03: 回写文章字数与难度缓存
+    func updateArticleMetrics(id: UUID, wordCount: Int, difficultyRate: Double) {
+        _ = try? db?.execute(
+            "UPDATE articles SET wordCount = ?, difficultyRate = ? WHERE id = ?",
+            params: [wordCount, difficultyRate, id.uuidString]
+        )
+    }
+
     func deleteArticle(_ article: Article) {
         _ = try? db?.execute("DELETE FROM articles WHERE id = ? AND isFavorite = 0", params: [article.id.uuidString])
     }
@@ -229,6 +250,11 @@ extension DatabaseManager {
     /// 收藏文章数（SQL COUNT）
     func favoriteArticleCount() -> Int {
         countArticles(matching: "SELECT COUNT(*) as cnt FROM articles WHERE isFavorite = 1")
+    }
+
+    /// P3-03: 符合 i+1 推荐区间的未读文章数
+    func idealDifficultyArticleCount() -> Int {
+        countArticles(matching: "SELECT COUNT(*) as cnt FROM articles WHERE isRead = 0 AND difficultyRate >= 0.03 AND difficultyRate <= 0.12")
     }
 
     // MARK: - Article Cleanup
@@ -270,6 +296,8 @@ extension DatabaseManager {
         article.isRead = (row["isRead"] as? Int64) == 1
         article.isFavorite = (row["isFavorite"] as? Int64) == 1
         article.readingProgress = row["readingProgress"] as? Double ?? 0.0
+        article.wordCount = Int(row["wordCount"] as? Int64 ?? 0)
+        article.difficultyRate = row["difficultyRate"] as? Double ?? -1
         return article
     }
 }

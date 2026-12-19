@@ -8,6 +8,7 @@
 
 import AVFoundation
 import Combine
+import Speech
 
 /// 跟读练习服务：TTS 示范 → 录音 → 波形 → 听原声/听自己。
 @MainActor
@@ -21,11 +22,17 @@ final class VoiceRecordingService: ObservableObject {
     @Published private(set) var recordingURL: URL?
     @Published private(set) var permissionGranted = false
     @Published var errorMessage: String?
+    /// P3-05: 端侧语音识别转写与逐词打分状态
+    @Published private(set) var isTranscribing = false
+    @Published private(set) var scoreResult: ShadowingScoreResult?
+    @Published private(set) var transcriptionNotice: String?
+    @Published private(set) var lastRecordingDuration: TimeInterval = 0
 
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private var meteringTimer: Timer?
     private var demoText: String?
+    private var recordingStartedAt: Date?
     private let speech = SpeechService.shared
 
     private init() {
@@ -128,6 +135,10 @@ final class VoiceRecordingService: ObservableObject {
             }
             recorder = rec
             recordingURL = fileURL
+            recordingStartedAt = Date()
+            lastRecordingDuration = 0
+            scoreResult = nil
+            transcriptionNotice = nil
             isRecording = true
             waveform = [Float](repeating: 0, count: 28)
             errorMessage = nil
@@ -143,10 +154,92 @@ final class VoiceRecordingService: ObservableObject {
     /// 停止录音。
     func stopRecording() {
         stopMetering()
+        if let start = recordingStartedAt {
+            lastRecordingDuration = max(0, Date().timeIntervalSince(start))
+            recordingStartedAt = nil
+        }
         recorder?.stop()
         recorder = nil
         isRecording = false
         deactivateSessionIfIdle()
+    }
+
+    // MARK: - P3-05: 端侧语音识别转写与打分
+
+    /// 使用 Apple 原生 Speech 框架转写刚录制的跟读音频并进行逐词对比打分
+    func transcribeAndScore(referenceText: String, localeIdentifier: String = "en-US") async {
+        guard let url = recordingURL, FileManager.default.fileExists(atPath: url.path) else {
+            return
+        }
+        isTranscribing = true
+        transcriptionNotice = nil
+        scoreResult = nil
+        defer { isTranscribing = false }
+
+        let authStatus = await requestSpeechAuthorization()
+        guard authStatus == .authorized else {
+            transcriptionNotice = L("shadow.speechPermissionDenied")
+            return
+        }
+
+        let (text, failureHint) = await recognizeAudioFile(at: url, localeIdentifier: localeIdentifier)
+        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            scoreResult = ShadowingScorer.score(
+                referenceText: referenceText,
+                recognizedText: text,
+                durationSeconds: lastRecordingDuration
+            )
+        } else {
+            transcriptionNotice = failureHint ?? L("shadow.speechUnavailable")
+        }
+    }
+
+    private func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        let current = SFSpeechRecognizer.authorizationStatus()
+        if current != .notDetermined {
+            return current
+        }
+        return await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status)
+            }
+        }
+    }
+
+    private func recognizeAudioFile(at url: URL, localeIdentifier: String) async -> (String?, String?) {
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
+              recognizer.isAvailable else {
+            return (nil, L("shadow.speechUnavailable"))
+        }
+
+        let request = SFSpeechURLRecognitionRequest(url: url)
+        request.shouldReportPartialResults = false
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+
+        return await withCheckedContinuation { continuation in
+            let resumeLock = NSLock()
+            var didResume = false
+            func finish(_ value: (String?, String?)) {
+                resumeLock.lock()
+                defer { resumeLock.unlock() }
+                guard !didResume else { return }
+                didResume = true
+                continuation.resume(returning: value)
+            }
+
+            let task = recognizer.recognitionTask(with: request) { result, error in
+                if let result, result.isFinal {
+                    finish((result.bestTranscription.formattedString, nil))
+                } else if let error {
+                    finish((nil, error.localizedDescription))
+                }
+            }
+            if task == nil {
+                finish((nil, L("shadow.speechUnavailable")))
+            }
+        }
     }
 
     // MARK: - Playback
@@ -205,6 +298,11 @@ final class VoiceRecordingService: ObservableObject {
         }
         recordingURL = nil
         demoText = nil
+        recordingStartedAt = nil
+        lastRecordingDuration = 0
+        scoreResult = nil
+        transcriptionNotice = nil
+        isTranscribing = false
         waveform = [Float](repeating: 0, count: 28)
     }
 

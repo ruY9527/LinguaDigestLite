@@ -48,6 +48,8 @@ struct ReaderView: View {
     /// P1-03: AI 分析面板
     @State private var aiAnalysisKind: AIAnalysisKind? = nil
     @State private var showingAISettings = false
+    /// P3-02: AI 全文导读（本地缓存）
+    @State private var showingArticleSummary = false
     /// P2-04: 跟读练习句子
     @State private var shadowingSentence: String? = nil
 
@@ -158,6 +160,17 @@ struct ReaderView: View {
                         Image(systemName: viewModel.isSpeaking ? "stop.fill" : "speaker.wave.3")
                     }
 
+                    // P3-02: 段落级双语对照切换
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            viewModel.isBilingualMode.toggle()
+                        }
+                    } label: {
+                        Image(systemName: viewModel.isBilingualMode ? "character.book.closed.fill" : "character.book.closed")
+                            .foregroundColor(viewModel.isBilingualMode ? .accentColor : .primary)
+                    }
+                    .accessibilityLabel(L("reader.bilingualMode"))
+
                     // P0-02: Aa 快捷设置
                     Button {
                         showingQuickSettings = true
@@ -168,7 +181,14 @@ struct ReaderView: View {
 
                     // 更多选项
                     Menu {
-                        // P1-03: AI 全文摘要入口
+                        // P3-02: AI 全文导读与核心词提取（SQLite 缓存）
+                        Button {
+                            showingArticleSummary = true
+                        } label: {
+                            Label(L("summary.menuEntry"), systemImage: "doc.text.magnifyingglass")
+                        }
+
+                        // P1-03: AI 全文摘要入口（流式）
                         Button {
                             if aiConfigured {
                                 aiAnalysisKind = .summary(title: article.title, content: viewModel.content)
@@ -228,6 +248,9 @@ struct ReaderView: View {
                 if readingSessionStart == nil {
                     readingSessionStart = Date()
                 }
+            }
+            .sheet(isPresented: $showingArticleSummary) {
+                ArticleSummarySheet(article: article, content: viewModel.content)
             }
             .sheet(isPresented: $viewModel.showingSystemDictionarySheet, onDismiss: {
                 viewModel.closeWordDefinition()
@@ -340,8 +363,13 @@ struct ReaderView: View {
                             if let summary = viewModel.displaySummary {
                                 summaryCard(summary)
                             }
-                            articleBodyCard
-                                .id("articleBodyCard")
+                            if viewModel.isBilingualMode {
+                                bilingualBodyCard
+                                    .id("articleBodyCard")
+                            } else {
+                                articleBodyCard
+                                    .id("articleBodyCard")
+                            }
                         }
                         .frame(maxWidth: 760)
                         .padding(.horizontal, userSettings.readingSettings.marginSize)
@@ -506,6 +534,124 @@ struct ReaderView: View {
                 handleSpeakingScroll(fraction: fraction)
             }
         )
+        .padding(20)
+        .background(Color(hex: theme.cardBackgroundColor))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24)
+                .stroke(Color(hex: theme.borderColor), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.04), radius: 14, x: 0, y: 8)
+    }
+
+    /// P3-02: 段落级双语对照视图（已缓存段落秒开，支持单段点译与一键翻译全文）
+    private var bilingualBodyCard: some View {
+        let total = viewModel.paragraphs.count
+        let translatedCount = viewModel.paragraphTranslations.count
+
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                Label(
+                    String(format: L("bilingual.progressFormat"), translatedCount, total),
+                    systemImage: "character.book.closed.fill"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundColor(Color(hex: theme.secondaryTextColor))
+
+                Spacer()
+
+                if translatedCount < total {
+                    Button {
+                        if aiConfigured {
+                            Task { await viewModel.translateAllRemainingParagraphs() }
+                        } else {
+                            showingAISettings = true
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if viewModel.isTranslatingAllParagraphs {
+                                ProgressView()
+                                    .scaleEffect(0.75)
+                            } else {
+                                Image(systemName: "sparkles")
+                            }
+                            Text(L("bilingual.translateAll"))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.accentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.accentColor.opacity(0.12))
+                        .cornerRadius(8)
+                    }
+                    .disabled(viewModel.isTranslatingAllParagraphs)
+                }
+            }
+
+            if let error = viewModel.bilingualErrorMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+            }
+
+            Divider()
+
+            ForEach(Array(viewModel.paragraphs.enumerated()), id: \.offset) { idx, paragraph in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(paragraph)
+                        .font(.system(size: userSettings.readingSettings.fontSize))
+                        .foregroundColor(Color(hex: theme.textColor))
+                        .lineSpacing(max(4, userSettings.readingSettings.fontSize * (userSettings.readingSettings.lineHeight - 1.0)))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let translation = viewModel.paragraphTranslations[idx] {
+                        Text(translation)
+                            .font(.system(size: max(13, userSettings.readingSettings.fontSize - 1.5)))
+                            .foregroundColor(Color(hex: theme.secondaryTextColor))
+                            .lineSpacing(4)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(hex: theme.backgroundColor).opacity(0.7))
+                            .cornerRadius(10)
+                    } else {
+                        HStack {
+                            Button {
+                                if aiConfigured {
+                                    Task { await viewModel.translateParagraph(at: idx) }
+                                } else {
+                                    showingAISettings = true
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    if viewModel.translatingParagraphIndices.contains(idx) {
+                                        ProgressView()
+                                            .scaleEffect(0.7)
+                                    } else {
+                                        Image(systemName: "translate")
+                                    }
+                                    Text(L("bilingual.translateParagraph"))
+                                }
+                                .font(.caption)
+                                .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.translatingParagraphIndices.contains(idx))
+                            Spacer()
+                        }
+                    }
+
+                    if idx < total - 1 {
+                        Divider()
+                            .opacity(0.5)
+                    }
+                }
+            }
+        }
         .padding(20)
         .background(Color(hex: theme.cardBackgroundColor))
         .overlay(

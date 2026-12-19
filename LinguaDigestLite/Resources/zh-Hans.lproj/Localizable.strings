@@ -756,3 +756,63 @@
 "shadow.error.title" = "跟读出错";
 "shadow.startPractice" = "跟读练习";
 "shadow.action.practice" = "跟读练习";
+
+/* v1.9 M1: 每日学习目标与 i+1 难度推荐 */
+"article.difficulty.easy" = "轻松";
+"article.difficulty.ideal" = "i+1 适中";
+"article.difficulty.challenging" = "挑战";
+"article.readMinutesFormat" = "%d 分钟";
+"filter.idealForMe" = "适合我";
+"empty.noIdealArticles" = "暂无 i+1 推荐文章";
+"empty.noIdealArticlesHint" = "打开文章完成词汇难度分析后，生词率 3%–12% 的未读文章会自动出现在这里。";
+"stats.goal.title" = "今日学习目标";
+"stats.goal.streakBadge" = "连续 %d 天";
+"stats.goal.edit" = "编辑每日目标";
+"stats.goal.editShort" = "调整";
+"stats.goal.articles" = "精读文章";
+"stats.goal.reviews" = "复习生词";
+"stats.goal.minutes" = "阅读时长";
+"stats.goal.editorFooter" = "自定义每日学习目标，阅读与复习进度会自动累计。";
+"stats.unit.minute" = "分钟";
+
+/* v1.9 M2: 一词多语境、易错词攻坚与复习战报 */
+"vocab.sort.added" = "最近添加";
+"vocab.sort.nextReview" = "下次复习";
+"vocab.sort.mastery" = "掌握程度";
+"vocab.sort.alpha" = "字母顺序";
+"vocab.filter.all" = "全部";
+"vocab.filter.unmastered" = "未掌握";
+"vocab.filter.hardWords" = "易错词";
+"action.reviewHardWords" = "易错词攻坚 (%d)";
+"vocab.contextCountBadge" = "%d 条语境";
+"nav.reviewHardWords" = "易错词专项复习";
+"review.autoSpeak" = "切词自动朗读";
+"review.report.count" = "本轮词数";
+"review.report.accuracy" = "答对率";
+"review.report.avgScore" = "平均评分";
+"review.report.leveledUp" = "本轮掌握度提升（%d）";
+
+/* v1.9 M3: 段落双语对照与 AI 全文导读缓存 */
+"reader.bilingualMode" = "双语对照";
+"bilingual.progressFormat" = "双语对照 %d/%d 段";
+"bilingual.translateAll" = "一键翻译全文";
+"bilingual.translateParagraph" = "翻译本段";
+"summary.menuEntry" = "AI 全文导读（缓存）";
+"summary.title" = "AI 全文导读";
+"summary.generating" = "正在生成全文导读…";
+"summary.regenerate" = "重新生成";
+"summary.needAIKeyTitle" = "需要配置 AI API Key";
+"summary.needAIKeyHint" = "在设置中配置 AI 服务后，即可使用段落双语对照与全文导读缓存。";
+"summary.openAISettings" = "前往 AI 设置";
+"summary.section.overview" = "核心摘要";
+"summary.section.keyPoints" = "文章要点";
+"summary.section.keyWords" = "高价值核心词";
+"summary.addWord" = "加入生词本";
+"summary.wordAdded" = "已添加";
+
+/* v1.9 M4: 端侧 Speech 语音识别跟读逐词打分 */
+"shadow.scoring" = "正在评估发音…";
+"shadow.score.accuracy" = "准确度";
+"shadow.score.tapMissedHint" = "点击红色单词可听标准发音示范。";
+"shadow.speechPermissionDenied" = "未授予语音识别权限，你仍可正常回放对比录音。";
+"shadow.speechUnavailable" = "当前设备暂不支持端侧语音识别，仍可正常回放对比录音。";

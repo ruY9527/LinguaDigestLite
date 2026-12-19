@@ -57,3 +57,10 @@ struct StudyStats: Equatable {
         totalReadingSeconds > 0 || totalReviews > 0
     }
 }
+
+/// P3-03: 今日学习目标完成进度
+struct TodayGoalProgress: Equatable {
+    var articlesReadToday: Int = 0
+    var reviewWordsToday: Int = 0
+    var readingMinutesToday: Int = 0
+}

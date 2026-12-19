@@ -72,6 +72,8 @@
     </dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Used for shadowing practice to record your pronunciation (仅用于跟读练习录制发音)</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Used for on-device speech recognition to score your shadowing pronunciation (仅用于端侧语音识别评估跟读发音)</string>
     <key>UIUserInterfaceStyle</key>
     <string>Automatic</string>
 </dict>

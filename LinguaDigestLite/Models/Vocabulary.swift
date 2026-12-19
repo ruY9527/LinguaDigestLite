@@ -13,6 +13,29 @@ struct PosDefinitions: Codable, Equatable {
     let definitions: [String]
 }
 
+/// P3-04: 单词的外刊真实语境条目（一词多语境聚合）
+struct VocabularyContextItem: Codable, Identifiable, Equatable {
+    var id: UUID
+    var sentence: String
+    var articleId: UUID?
+    var articleTitle: String?
+    var addedAt: Date
+
+    init(
+        id: UUID = UUID(),
+        sentence: String,
+        articleId: UUID? = nil,
+        articleTitle: String? = nil,
+        addedAt: Date = Date()
+    ) {
+        self.id = id
+        self.sentence = sentence
+        self.articleId = articleId
+        self.articleTitle = articleTitle
+        self.addedAt = addedAt
+    }
+}
+
 /// 生词模型（简化版，不依赖GRDB）
 struct Vocabulary: Identifiable, Codable {
     var id: UUID
@@ -34,6 +57,8 @@ struct Vocabulary: Identifiable, Codable {
     var masteredLevel: Int // 0-5 掌握程度
     var groupedDefinitions: [PosDefinitions]? // 按词性分组的多个释义
     var englishDefinition: String? // 英文释义
+    /// P3-04: 多篇外刊例句聚合历史（最多保留 8 条）
+    var contextHistory: [VocabularyContextItem]
 
     init(
         id: UUID = UUID(),
@@ -54,7 +79,8 @@ struct Vocabulary: Identifiable, Codable {
         lastReviewedAt: Date? = nil,
         masteredLevel: Int = 0,
         groupedDefinitions: [PosDefinitions]? = nil,
-        englishDefinition: String? = nil
+        englishDefinition: String? = nil,
+        contextHistory: [VocabularyContextItem] = []
     ) {
         self.id = id
         self.word = word.lowercased()
@@ -76,6 +102,7 @@ struct Vocabulary: Identifiable, Codable {
         self.masteredLevel = masteredLevel
         self.groupedDefinitions = groupedDefinitions
         self.englishDefinition = englishDefinition
+        self.contextHistory = contextHistory
     }
 }
 
@@ -87,6 +114,56 @@ extension Vocabulary {
 
     func belongs(to categoryId: UUID) -> Bool {
         categoryIds.contains(categoryId) || self.categoryId == categoryId
+    }
+
+    /// P3-04: 是否属于易错顽固词（EF <= 2.0 或复习多次仍未入门）
+    var isHardWord: Bool {
+        easeFactor <= 2.0 || (reviewCount >= 2 && masteredLevel <= 1)
+    }
+
+    /// P3-04: 合并历史语境与当前主语境（去重保序）
+    var allContexts: [VocabularyContextItem] {
+        var result: [VocabularyContextItem] = []
+        var seen = Set<String>()
+
+        for item in contextHistory {
+            let trimmed = item.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seen.insert(key).inserted {
+                result.append(item)
+            }
+        }
+
+        if let snippet = contextSnippet?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !snippet.isEmpty {
+            let key = snippet.lowercased()
+            if seen.insert(key).inserted {
+                result.insert(
+                    VocabularyContextItem(sentence: snippet, articleId: articleId, articleTitle: nil, addedAt: addedAt),
+                    at: 0
+                )
+            }
+        }
+
+        return result
+    }
+
+    /// P3-04: 追加一条新语境（去重，最多保留 8 条）
+    mutating func appendContext(_ sentence: String?, articleId: UUID?, articleTitle: String? = nil) {
+        guard let raw = sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return }
+        var merged = allContexts
+        let key = raw.lowercased()
+        if !merged.contains(where: { $0.sentence.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key }) {
+            merged.insert(
+                VocabularyContextItem(sentence: raw, articleId: articleId, articleTitle: articleTitle, addedAt: Date()),
+                at: 0
+            )
+        }
+        contextHistory = Array(merged.prefix(8))
+        if contextSnippet == nil || contextSnippet?.isEmpty == true {
+            contextSnippet = raw
+        }
     }
 }
 

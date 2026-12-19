@@ -103,6 +103,9 @@
 		P2IPBF /* IPadArticleSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2IPFR; };
 		P2VRBF /* VoiceRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2VRFR; };
 		P2SSBF /* SentenceShadowingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2SSFR; };
+		A91900010000000000000001 /* ArticleStudyStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91900010000000000000002; };
+		A91900020000000000000001 /* ShadowingScorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91900020000000000000002; };
+		A91900030000000000000001 /* ArticleSummarySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91900030000000000000002; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -207,6 +210,9 @@
 		P2IPFR /* IPadArticleSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadArticleSplitView.swift; sourceTree = "<group>"; };
 		P2VRFR /* VoiceRecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecordingService.swift; sourceTree = "<group>"; };
 		P2SSFR /* SentenceShadowingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceShadowingSheet.swift; sourceTree = "<group>"; };
+		A91900010000000000000002 /* ArticleStudyStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleStudyStorage.swift; sourceTree = "<group>"; };
+		A91900020000000000000002 /* ShadowingScorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowingScorer.swift; sourceTree = "<group>"; };
+		A91900030000000000000002 /* ArticleSummarySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleSummarySheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXVariantGroup section */
@@ -339,6 +345,7 @@
 				A2000050 /* ReaderMetaPill.swift */,
 				A2000051 /* StatItem.swift */,
 				P2SSFR /* SentenceShadowingSheet.swift */,
+				A91900030000000000000002 /* ArticleSummarySheet.swift */,
 			);
 			name = Components;
 			path = Components;
@@ -412,6 +419,8 @@
 				P2CLFR /* CloudSyncService.swift */,
 				P2SPFR /* WidgetSnapshotService.swift */,
 				P2VRFR /* VoiceRecordingService.swift */,
+				A91900010000000000000002 /* ArticleStudyStorage.swift */,
+				A91900020000000000000002 /* ShadowingScorer.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -600,6 +609,9 @@
 				P2IPBF /* IPadArticleSplitView.swift in Sources */,
 				P2VRBF /* VoiceRecordingService.swift in Sources */,
 				P2SSBF /* SentenceShadowingSheet.swift in Sources */,
+				A91900010000000000000001 /* ArticleStudyStorage.swift in Sources */,
+				A91900020000000000000001 /* ShadowingScorer.swift in Sources */,
+				A91900030000000000000001 /* ArticleSummarySheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

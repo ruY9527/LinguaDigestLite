@@ -43,6 +43,56 @@ enum VocabularyFilterType: String, CaseIterable {
     }
 }
 
+/// P3-04: 生词列表排序选项
+enum VocabularySortOption: String, CaseIterable {
+    case addedDesc
+    case nextReviewAsc
+    case masteryAsc
+    case alphabetical
+
+    var displayName: String {
+        switch self {
+        case .addedDesc: return L("vocab.sort.added")
+        case .nextReviewAsc: return L("vocab.sort.nextReview")
+        case .masteryAsc: return L("vocab.sort.mastery")
+        case .alphabetical: return L("vocab.sort.alpha")
+        }
+    }
+}
+
+/// P3-04: 生词列表快速筛选
+enum VocabularyListFilter: String, CaseIterable {
+    case all
+    case unmastered
+    case hardWords
+
+    var displayName: String {
+        switch self {
+        case .all: return L("vocab.filter.all")
+        case .unmastered: return L("vocab.filter.unmastered")
+        case .hardWords: return L("vocab.filter.hardWords")
+        }
+    }
+}
+
+/// P3-04: 本次复习战报统计
+struct ReviewSessionSummary: Equatable {
+    var totalReviewed: Int = 0
+    var correctCount: Int = 0
+    var totalQuality: Int = 0
+    var leveledUpWords: [String] = []
+
+    var accuracyRate: Double {
+        guard totalReviewed > 0 else { return 0 }
+        return Double(correctCount) / Double(totalReviewed)
+    }
+
+    var averageQuality: Double {
+        guard totalReviewed > 0 else { return 0 }
+        return Double(totalQuality) / Double(totalReviewed)
+    }
+}
+
 /// 生词本ViewModel
 @MainActor
 class VocabularyViewModel: ObservableObject {
@@ -65,6 +115,12 @@ class VocabularyViewModel: ObservableObject {
     /// P1-01: 当前复习模式与模式选择器
     @Published var reviewMode: ReviewMode = .flashcard
     @Published var showingReviewModePicker: Bool = false
+
+    /// P3-04: 列表排序、快捷筛选与本轮复习战报
+    @Published var sortOption: VocabularySortOption = .addedDesc
+    @Published var listFilter: VocabularyListFilter = .all
+    @Published private(set) var sessionSummary: ReviewSessionSummary = ReviewSessionSummary()
+    @Published private(set) var isHardWordReviewSession: Bool = false
 
     /// 筛选状态
     @Published var filterType: VocabularyFilterType = .all
@@ -308,9 +364,39 @@ class VocabularyViewModel: ObservableObject {
         reviewSessionWords = todayReviewWords
         reviewSessionIndex = 0
         reviewCompletedCount = 0
+        sessionSummary = ReviewSessionSummary()
+        isHardWordReviewSession = false
         cachedListeningChoices.removeAll()
         showingReviewMode = true
         currentReviewWord = reviewSessionWords.first
+    }
+
+    /// P3-04: 易错词专项攻坚复习
+    func startHardWordReview() {
+        let words = hardWords
+        guard !words.isEmpty else {
+            showingReviewMode = false
+            return
+        }
+        reviewMode = UserSettings.shared.lastReviewMode == .sentence ? .flashcard : UserSettings.shared.lastReviewMode
+        reviewSessionWords = words
+        reviewSessionIndex = 0
+        reviewCompletedCount = 0
+        sessionSummary = ReviewSessionSummary()
+        isHardWordReviewSession = true
+        cachedListeningChoices.removeAll()
+        showingReviewMode = true
+        currentReviewWord = reviewSessionWords.first
+    }
+
+    /// P3-04: 当前分类下的易错词列表
+    var hardWords: [Vocabulary] {
+        vocabulary.filter { $0.isHardWord }
+    }
+
+    /// P3-04: 当前分类下的易错词数量
+    var hardWordCount: Int {
+        hardWords.count
     }
 
     /// P1-01: 打开模式选择器（记住上次选择）
@@ -426,11 +512,23 @@ class VocabularyViewModel: ObservableObject {
     func completeCurrentReview(quality: Int) {
         guard let word = currentReviewWord else { return }
 
+        let previousLevel = word.masteredLevel
         var updatedWord = word
         updatedWord.updateReview(quality: quality)
         databaseManager.updateVocabulary(updatedWord)
         // P1-02: 记录一条复习日志用于统计看板
         StudyStatsStorage.shared.recordReview(vocabularyId: word.id, quality: quality)
+
+        // P3-04: 累积本轮复习战报数据
+        sessionSummary.totalReviewed += 1
+        sessionSummary.totalQuality += quality
+        if quality >= 3 {
+            sessionSummary.correctCount += 1
+        }
+        if updatedWord.masteredLevel > previousLevel,
+           !sessionSummary.leveledUpWords.contains(word.word) {
+            sessionSummary.leveledUpWords.append(word.word)
+        }
 
         // 同步会话快照中的同一词条，保证连续评分使用最新状态。
         if reviewSessionIndex < reviewSessionWords.count {
@@ -451,6 +549,7 @@ class VocabularyViewModel: ObservableObject {
         currentReviewWord = nil
         reviewSessionWords = []
         reviewSessionIndex = 0
+        isHardWordReviewSession = false
         cachedListeningChoices.removeAll()
         reloadData()
     }

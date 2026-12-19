@@ -7,6 +7,21 @@
 
 import Foundation
 
+/// P3-03: 文章难度分级（基于 Krashen i+1 生词率区间）
+enum ArticleDifficultyTier: String, Equatable {
+    case easy
+    case ideal
+    case challenging
+
+    var displayName: String {
+        switch self {
+        case .easy: return L("article.difficulty.easy")
+        case .ideal: return L("article.difficulty.ideal")
+        case .challenging: return L("article.difficulty.challenging")
+        }
+    }
+}
+
 /// 文章模型（简化版，不依赖GRDB）
 struct Article: Identifiable, Codable {
     var id: UUID
@@ -23,6 +38,10 @@ struct Article: Identifiable, Codable {
     var isRead: Bool
     var isFavorite: Bool
     var readingProgress: Double // 0.0 - 1.0
+    /// P3-03: 缓存字数（0 表示尚未估算）
+    var wordCount: Int
+    /// P3-03: 缓存生词率（-1 表示尚未评估，0.0...1.0）
+    var difficultyRate: Double
     
     init(
         id: UUID = UUID(),
@@ -34,7 +53,9 @@ struct Article: Identifiable, Codable {
         content: String? = nil,
         htmlContent: String? = nil,
         imageUrl: String? = nil,
-        publishedAt: Date? = nil
+        publishedAt: Date? = nil,
+        wordCount: Int = 0,
+        difficultyRate: Double = -1
     ) {
         self.id = id
         self.feedId = feedId
@@ -50,6 +71,8 @@ struct Article: Identifiable, Codable {
         self.isRead = false
         self.isFavorite = false
         self.readingProgress = 0.0
+        self.wordCount = wordCount
+        self.difficultyRate = difficultyRate
     }
 }
 
@@ -77,6 +100,29 @@ extension Article {
     var formattedDate: String {
         let date = publishedAt ?? fetchedAt
         return Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    /// P3-03: 预计阅读分钟数（按 180 词/分钟估算，无字数时返回 nil）
+    var estimatedReadingMinutes: Int? {
+        guard wordCount > 0 else { return nil }
+        return max(1, Int(ceil(Double(wordCount) / 180.0)))
+    }
+
+    /// P3-03: 难度分层（未评估返回 nil）
+    var difficultyTier: ArticleDifficultyTier? {
+        guard difficultyRate >= 0 else { return nil }
+        if difficultyRate < 0.05 {
+            return .easy
+        } else if difficultyRate <= 0.12 {
+            return .ideal
+        } else {
+            return .challenging
+        }
+    }
+
+    /// P3-03: 是否符合 i+1 推荐区间（3%–12%）
+    var isIdealDifficulty: Bool {
+        difficultyRate >= 0.03 && difficultyRate <= 0.12
     }
 }
 

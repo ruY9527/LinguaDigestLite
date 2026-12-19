@@ -184,4 +184,34 @@ final class StudyStatsStorage {
             dailyStats: daily
         )
     }
+
+    /// P3-03: 查询今日学习目标进度（篇数、复习词数、听读/阅读分钟数）
+    func todayGoalProgress() -> TodayGoalProgress {
+        let todayKey = dateKey(for: Date())
+        var articlesToday = 0
+        var minutesToday = 0
+        var reviewsToday = 0
+
+        if let rows = try? databaseManager.db?.query(
+            "SELECT COUNT(DISTINCT articleId) AS cnt, COALESCE(SUM(durationSeconds), 0) AS secs FROM reading_sessions WHERE dateKey = ?",
+            params: [todayKey]
+        ), let row = rows.first {
+            articlesToday = (row["cnt"] as? Int64).map(Int.init) ?? 0
+            let secs = (row["secs"] as? Int64).map(Int.init) ?? 0
+            minutesToday = secs / 60
+        }
+
+        if let rows = try? databaseManager.db?.query(
+            "SELECT COUNT(*) AS cnt FROM review_logs WHERE dateKey = ?",
+            params: [todayKey]
+        ), let cnt = rows.first?["cnt"] as? Int64 {
+            reviewsToday = Int(cnt)
+        }
+
+        return TodayGoalProgress(
+            articlesReadToday: articlesToday,
+            reviewWordsToday: reviewsToday,
+            readingMinutesToday: minutesToday
+        )
+    }
 }

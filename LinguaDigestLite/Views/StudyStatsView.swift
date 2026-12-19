@@ -10,8 +10,11 @@ import Charts
 
 /// P1-02: 学习统计看板
 struct StudyStatsView: View {
+    @ObservedObject private var userSettings = UserSettings.shared
     @State private var stats: StudyStats = StudyStats()
+    @State private var todayProgress: TodayGoalProgress = TodayGoalProgress()
     @State private var range: StatsRange = .week
+    @State private var showingEditGoals: Bool = false
     @Environment(\.dismiss) private var dismiss
 
     private enum StatsRange: String, CaseIterable {
@@ -33,6 +36,7 @@ struct StudyStatsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    dailyGoalCard
                     if !stats.hasData {
                         emptyGuide
                     } else {
@@ -47,12 +51,83 @@ struct StudyStatsView: View {
             .navigationTitle(L("stats.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        showingEditGoals = true
+                    } label: {
+                        Image(systemName: "target")
+                    }
+                    .accessibilityLabel(L("stats.goal.edit"))
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(L("common.done")) { dismiss() }
                 }
             }
+            .sheet(isPresented: $showingEditGoals) {
+                DailyGoalEditorSheet(goals: $userSettings.dailyGoals)
+            }
             .onAppear { loadStats() }
         }
+    }
+
+    // MARK: - P3-03: 今日学习目标进度卡
+
+    private var dailyGoalCard: some View {
+        let goals = userSettings.dailyGoals
+        let allMet = todayProgress.articlesReadToday >= goals.targetArticles
+            && todayProgress.reviewWordsToday >= goals.targetReviewWords
+            && todayProgress.readingMinutesToday >= goals.targetListeningMinutes
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(L("stats.goal.title"), systemImage: allMet ? "checkmark.seal.fill" : "target")
+                    .font(.headline)
+                    .foregroundColor(allMet ? .green : .primary)
+                Spacer()
+                if stats.currentStreak > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flame.fill")
+                            .foregroundColor(.orange)
+                        Text(String(format: L("stats.goal.streakBadge"), stats.currentStreak))
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.orange)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.14))
+                    .cornerRadius(8)
+                }
+                Button(L("stats.goal.editShort")) {
+                    showingEditGoals = true
+                }
+                .font(.caption.weight(.medium))
+            }
+
+            DailyGoalProgressRow(
+                title: L("stats.goal.articles"),
+                current: todayProgress.articlesReadToday,
+                target: goals.targetArticles,
+                unit: L("stats.unit.article"),
+                color: .blue
+            )
+            DailyGoalProgressRow(
+                title: L("stats.goal.reviews"),
+                current: todayProgress.reviewWordsToday,
+                target: goals.targetReviewWords,
+                unit: L("stats.unit.word"),
+                color: .orange
+            )
+            DailyGoalProgressRow(
+                title: L("stats.goal.minutes"),
+                current: todayProgress.readingMinutesToday,
+                target: goals.targetListeningMinutes,
+                unit: L("stats.unit.minute"),
+                color: .purple
+            )
+        }
+        .padding()
+        .background(Color(UIColor.secondarySystemBackground))
+        .cornerRadius(14)
     }
 
     // MARK: - 空态引导
@@ -180,6 +255,7 @@ struct StudyStatsView: View {
     private func loadStats() {
         let vocabulary = DatabaseManager.shared.fetchVocabulary(for: nil)
         stats = StudyStatsStorage.shared.aggregateStats(vocabulary: vocabulary)
+        todayProgress = StudyStatsStorage.shared.todayGoalProgress()
     }
 
     private static let keyDateParser: DateFormatter = {
@@ -233,5 +309,86 @@ private struct StatCard: View {
         .padding()
         .background(Color(UIColor.secondarySystemBackground))
         .cornerRadius(12)
+    }
+}
+
+/// P3-03: 单项今日目标进度条
+private struct DailyGoalProgressRow: View {
+    let title: String
+    let current: Int
+    let target: Int
+    let unit: String
+    let color: Color
+
+    private var ratio: Double {
+        guard target > 0 else { return 0 }
+        return min(1.0, Double(current) / Double(target))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.subheadline)
+                Spacer()
+                Text("\(current) / \(target) \(unit)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(current >= target ? .green : .secondary)
+                if current >= target {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+            ProgressView(value: ratio)
+                .progressViewStyle(.linear)
+                .tint(current >= target ? .green : color)
+        }
+    }
+}
+
+/// P3-03: 编辑每日目标表单
+private struct DailyGoalEditorSheet: View {
+    @Binding var goals: DailyGoalSettings
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(footer: Text(L("stats.goal.editorFooter"))) {
+                    Stepper(value: $goals.targetArticles, in: 1...20) {
+                        HStack {
+                            Text(L("stats.goal.articles"))
+                            Spacer()
+                            Text("\(goals.targetArticles) \(L("stats.unit.article"))")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Stepper(value: $goals.targetReviewWords, in: 5...200, step: 5) {
+                        HStack {
+                            Text(L("stats.goal.reviews"))
+                            Spacer()
+                            Text("\(goals.targetReviewWords) \(L("stats.unit.word"))")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Stepper(value: $goals.targetListeningMinutes, in: 5...120, step: 5) {
+                        HStack {
+                            Text(L("stats.goal.minutes"))
+                            Spacer()
+                            Text("\(goals.targetListeningMinutes) \(L("stats.unit.minute"))")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L("stats.goal.edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(L("common.done")) { dismiss() }
+                }
+            }
+        }
     }
 }

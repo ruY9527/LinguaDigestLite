@@ -135,7 +135,7 @@ struct ArticleListView: View {
                 // 全部按钮
                 FilterButton(
                     title: L("filter.all"),
-                    isSelected: !viewModel.showingFavoritesOnly && !viewModel.showingUnreadOnly && viewModel.selectedFeedId == nil,
+                    isSelected: !viewModel.showingFavoritesOnly && !viewModel.showingUnreadOnly && !viewModel.showingIdealOnly && viewModel.selectedFeedId == nil,
                     count: viewModel.totalCount
                 ) {
                     viewModel.showAll()
@@ -148,6 +148,15 @@ struct ArticleListView: View {
                     count: viewModel.unreadCount
                 ) {
                     viewModel.showUnread()
+                }
+
+                // P3-03: 适合我 (i+1) 筛选按钮
+                FilterButton(
+                    title: L("filter.idealForMe"),
+                    isSelected: viewModel.showingIdealOnly,
+                    count: viewModel.idealCount
+                ) {
+                    viewModel.showIdealDifficulty()
                 }
 
                 // 收藏按钮
@@ -491,6 +500,15 @@ struct ArticleListView: View {
                 buttonTitle: L("action.browseAll"),
                 buttonAction: { viewModel.showAll() }
             )
+        } else if viewModel.showingIdealOnly {
+            // P3-03: 暂无符合 i+1 难度的未读文章
+            emptyState(
+                icon: "sparkles",
+                title: L("empty.noIdealArticles"),
+                subtitle: L("empty.noIdealArticlesHint"),
+                buttonTitle: L("action.browseAll"),
+                buttonAction: { viewModel.showAll() }
+            )
         } else if viewModel.showingUnreadOnly {
             // 未读为空：所有文章都已读
             emptyState(
@@ -662,6 +680,22 @@ struct ArticleRowView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
 
+                    if let minutes = article.estimatedReadingMinutes {
+                        Text(String(format: L("article.readMinutesFormat"), minutes))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+
+                    if let tier = article.difficultyTier {
+                        Text(tier.displayName)
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(difficultyTierColor(tier))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(difficultyTierColor(tier).opacity(0.14))
+                            .cornerRadius(4)
+                    }
+
                     Spacer()
                     
                     // 来源标签（点击显示悬浮信息）
@@ -700,6 +734,15 @@ struct ArticleRowView: View {
             .cornerRadius(6)
         }
         .buttonStyle(.plain)
+    }
+
+    /// P3-03: 难度徽标配色
+    private func difficultyTierColor(_ tier: ArticleDifficultyTier) -> Color {
+        switch tier {
+        case .easy: return .green
+        case .ideal: return .blue
+        case .challenging: return .orange
+        }
     }
 
     /// 占位图片

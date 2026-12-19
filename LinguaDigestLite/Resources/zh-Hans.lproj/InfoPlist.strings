@@ -1,2 +1,4 @@
 /* 跟读练习的麦克风权限 */
 "NSMicrophoneUsageDescription" = "用于跟读练习，录制你的发音以便回放对比。";
+/* 跟读练习的端侧语音识别权限 */
+"NSSpeechRecognitionUsageDescription" = "用于端侧语音识别，对你的跟读发音进行逐词对比打分。";

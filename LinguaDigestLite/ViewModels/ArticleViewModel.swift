@@ -17,11 +17,14 @@ class ArticleViewModel: ObservableObject {
     @Published var selectedFeedId: UUID?
     @Published var showingFavoritesOnly: Bool = false
     @Published var showingUnreadOnly: Bool = false
+    /// P3-03: i+1 智能难度推荐筛选（生词率 3%–12% 的未读文章）
+    @Published var showingIdealOnly: Bool = false
 
     /// P2-02: 缓存计数，避免 body 每次渲染都全表查库。仅在 loadArticles / 状态变更时刷新。
     @Published private(set) var totalCount: Int = 0
     @Published private(set) var unreadCount: Int = 0
     @Published private(set) var favoriteCount: Int = 0
+    @Published private(set) var idealCount: Int = 0
 
     private let databaseManager = DatabaseManager.shared
     private let feedService = FeedService.shared
@@ -36,6 +39,8 @@ class ArticleViewModel: ObservableObject {
 
         if showingFavoritesOnly {
             articles = databaseManager.fetchFavoriteArticles()
+        } else if showingIdealOnly {
+            articles = databaseManager.fetchIdealDifficultyArticles()
         } else if showingUnreadOnly {
             articles = databaseManager.fetchUnreadArticles()
         } else if let feedId = selectedFeedId {
@@ -54,6 +59,7 @@ class ArticleViewModel: ObservableObject {
         totalCount = databaseManager.articleTotalCount()
         unreadCount = databaseManager.unreadArticleCount()
         favoriteCount = databaseManager.favoriteArticleCount()
+        idealCount = databaseManager.idealDifficultyArticleCount()
     }
 
     /// 选择RSS源
@@ -61,6 +67,7 @@ class ArticleViewModel: ObservableObject {
         selectedFeedId = feedId
         showingFavoritesOnly = false
         showingUnreadOnly = false
+        showingIdealOnly = false
         loadArticles()
     }
 
@@ -68,6 +75,7 @@ class ArticleViewModel: ObservableObject {
     func showFavorites() {
         showingFavoritesOnly = true
         showingUnreadOnly = false
+        showingIdealOnly = false
         selectedFeedId = nil
         loadArticles()
     }
@@ -76,6 +84,16 @@ class ArticleViewModel: ObservableObject {
     func showUnread() {
         showingFavoritesOnly = false
         showingUnreadOnly = true
+        showingIdealOnly = false
+        selectedFeedId = nil
+        loadArticles()
+    }
+
+    /// P3-03: 显示适合当前词汇量（i+1）的未读文章
+    func showIdealDifficulty() {
+        showingFavoritesOnly = false
+        showingUnreadOnly = false
+        showingIdealOnly = true
         selectedFeedId = nil
         loadArticles()
     }
@@ -84,6 +102,7 @@ class ArticleViewModel: ObservableObject {
     func showAll() {
         showingFavoritesOnly = false
         showingUnreadOnly = false
+        showingIdealOnly = false
         selectedFeedId = nil
         loadArticles()
     }

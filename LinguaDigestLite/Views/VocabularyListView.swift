@@ -314,20 +314,81 @@ struct VocabularyListView: View {
             }
             .frame(height: 8)
 
-            if viewModel.todayReviewCount > 0 {
-                Button {
-                    viewModel.startReview()
-                } label: {
-                    HStack {
-                        Image(systemName: "brain.head.profile")
-                        Text(String(format: L("action.startReview"), viewModel.todayReviewCount))
+            if viewModel.todayReviewCount > 0 || viewModel.hardWordCount > 0 {
+                HStack(spacing: 10) {
+                    if viewModel.todayReviewCount > 0 {
+                        Button {
+                            viewModel.startReview()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "brain.head.profile")
+                                Text(String(format: L("action.startReview"), viewModel.todayReviewCount))
+                                    .lineLimit(1)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.blue)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 10)
+                            .background(Color.blue.opacity(0.1))
+                            .cornerRadius(12)
+                        }
                     }
-                    .font(.headline)
+
+                    if viewModel.hardWordCount > 0 {
+                        Button {
+                            viewModel.startHardWordReview()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "flame.fill")
+                                Text(String(format: L("action.reviewHardWords"), viewModel.hardWordCount))
+                                    .lineLimit(1)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.orange)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 10)
+                            .background(Color.orange.opacity(0.12))
+                            .cornerRadius(12)
+                        }
+                    }
+                }
+            }
+
+            // P3-04: 快速筛选与排序栏
+            HStack(spacing: 8) {
+                Picker("", selection: $viewModel.listFilter) {
+                    ForEach(VocabularyListFilter.allCases, id: \.self) { filter in
+                        Text(filter.displayName).tag(filter)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Menu {
+                    ForEach(VocabularySortOption.allCases, id: \.self) { option in
+                        Button {
+                            viewModel.sortOption = option
+                        } label: {
+                            if viewModel.sortOption == option {
+                                Label(option.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(option.displayName)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.arrow.down")
+                        Text(viewModel.sortOption.displayName)
+                            .lineLimit(1)
+                    }
+                    .font(.caption.weight(.medium))
                     .foregroundColor(.blue)
-                    .frame(maxWidth: .infinity)
-                    .padding()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
                     .background(Color.blue.opacity(0.1))
-                    .cornerRadius(12)
+                    .cornerRadius(8)
                 }
             }
         }
@@ -372,15 +433,39 @@ struct VocabularyListView: View {
         return viewModel.categories.filter { categoryIds.contains($0.id) }
     }
 
-    /// 筛选后的生词列表
+    /// 筛选并排序后的生词列表
     private var filteredVocabulary: [Vocabulary] {
-        if searchText.isEmpty {
-            return viewModel.vocabulary
+        var result = viewModel.vocabulary
+
+        switch viewModel.listFilter {
+        case .all:
+            break
+        case .unmastered:
+            result = result.filter { $0.masteredLevel < 4 }
+        case .hardWords:
+            result = result.filter { $0.isHardWord }
         }
-        return viewModel.vocabulary.filter { vocab in
-            vocab.word.lowercased().contains(searchText.lowercased()) ||
-            vocab.definition?.lowercased().contains(searchText.lowercased()) ?? false
+
+        if !searchText.isEmpty {
+            let query = searchText.lowercased()
+            result = result.filter { vocab in
+                vocab.word.lowercased().contains(query) ||
+                (vocab.definition?.lowercased().contains(query) ?? false)
+            }
         }
+
+        switch viewModel.sortOption {
+        case .addedDesc:
+            result.sort { $0.addedAt > $1.addedAt }
+        case .nextReviewAsc:
+            result.sort { ($0.nextReviewDate ?? .distantPast) < ($1.nextReviewDate ?? .distantPast) }
+        case .masteryAsc:
+            result.sort { $0.masteredLevel < $1.masteredLevel }
+        case .alphabetical:
+            result.sort { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
+        }
+
+        return result
     }
 
     /// 空分类视图

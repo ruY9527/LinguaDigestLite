@@ -19,6 +19,8 @@ struct ReviewView: View {
     @State private var spellingInput: String = ""
     @State private var spellingWasCorrect: Bool?
     @State private var listeningSelection: String?
+    /// P3-04: 多语境翻页索引
+    @State private var contextPageIndex: Int = 0
 
     private var showPhonetic: Bool { userSettings.readingSettings.showPhonetic }
 
@@ -45,7 +47,7 @@ struct ReviewView: View {
                 ratingButtons
             }
             .padding()
-            .navigationTitle(L("nav.review"))
+            .navigationTitle(viewModel.isHardWordReviewSession ? L("nav.reviewHardWords") : L("nav.review"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -54,6 +56,15 @@ struct ReviewView: View {
                     } label: {
                         Text(L("action.end"))
                     }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        userSettings.autoSpeakOnReviewCard.toggle()
+                    } label: {
+                        Image(systemName: userSettings.autoSpeakOnReviewCard ? "speaker.wave.2.fill" : "speaker.slash")
+                            .foregroundColor(userSettings.autoSpeakOnReviewCard ? .blue : .secondary)
+                    }
+                    .accessibilityLabel(L("review.autoSpeak"))
                 }
             }
             .sheet(isPresented: $showingModeSwitch, onDismiss: {
@@ -67,8 +78,16 @@ struct ReviewView: View {
                     showingModeSwitch = false
                 }
             }
+            .onAppear {
+                if userSettings.autoSpeakOnReviewCard, let word = viewModel.currentReviewWord {
+                    viewModel.speakWord(word.word)
+                }
+            }
             .onChange(of: viewModel.currentReviewWord?.id) { _ in
                 resetModeTransientState()
+                if userSettings.autoSpeakOnReviewCard, let word = viewModel.currentReviewWord {
+                    viewModel.speakWord(word.word)
+                }
             }
         }
     }
@@ -116,6 +135,7 @@ struct ReviewView: View {
         spellingInput = ""
         spellingWasCorrect = nil
         listeningSelection = nil
+        contextPageIndex = 0
     }
 
     /// 进度头部
@@ -243,14 +263,44 @@ struct ReviewView: View {
                             }
                             .frame(maxHeight: 100)
                         }
-                        // 原文上下文
-                        if let context = word.contextSnippet, !context.isEmpty {
-                            Text(L("section.originalLabel"))
-                                .font(.headline)
-                            Text(context)
+                        // P3-04: 原文上下文（支持一词多语境切换）
+                        let contexts = word.allContexts
+                        if !contexts.isEmpty {
+                            let safeIndex = min(contextPageIndex, contexts.count - 1)
+                            let currentContext = contexts[safeIndex]
+                            HStack {
+                                Text(L("section.originalLabel"))
+                                    .font(.headline)
+                                Spacer()
+                                if contexts.count > 1 {
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            contextPageIndex = (safeIndex - 1 + contexts.count) % contexts.count
+                                        } label: {
+                                            Image(systemName: "chevron.left.circle")
+                                        }
+                                        Text("\(safeIndex + 1)/\(contexts.count)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundColor(.secondary)
+                                        Button {
+                                            contextPageIndex = (safeIndex + 1) % contexts.count
+                                        } label: {
+                                            Image(systemName: "chevron.right.circle")
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundColor(.blue)
+                                }
+                            }
+                            Text(currentContext.sentence)
                                 .font(.body)
                                 .italic()
                                 .foregroundColor(.secondary)
+                            if let sourceTitle = currentContext.articleTitle, !sourceTitle.isEmpty {
+                                Text("— \(sourceTitle)")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary.opacity(0.8))
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -387,14 +437,60 @@ struct ReviewView: View {
                     }
                 }
             } else if viewModel.currentReviewWord == nil {
-                // 复习完成
+                // P3-04: 本次复习战报卡片
+                let summary = viewModel.sessionSummary
                 VStack(spacing: 16) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 60))
-                        .foregroundColor(.green)
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 52))
+                        .foregroundColor(.orange)
 
                     Text(L("review.allDone"))
-                        .font(.title2)
+                        .font(.title2.bold())
+
+                    if summary.totalReviewed > 0 {
+                        HStack(spacing: 12) {
+                            ReviewReportMetric(
+                                title: L("review.report.count"),
+                                value: "\(summary.totalReviewed)",
+                                color: .blue
+                            )
+                            ReviewReportMetric(
+                                title: L("review.report.accuracy"),
+                                value: String(format: "%.0f%%", summary.accuracyRate * 100),
+                                color: .green
+                            )
+                            ReviewReportMetric(
+                                title: L("review.report.avgScore"),
+                                value: String(format: "%.1f", summary.averageQuality),
+                                color: .orange
+                            )
+                        }
+
+                        if !summary.leveledUpWords.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(String(format: L("review.report.leveledUp"), summary.leveledUpWords.count))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(.secondary)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(summary.leveledUpWords, id: \.self) { word in
+                                            Text(word)
+                                                .font(.caption.weight(.medium))
+                                                .foregroundColor(.green)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(Color.green.opacity(0.12))
+                                                .cornerRadius(6)
+                                        }
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Color(UIColor.secondarySystemBackground))
+                            .cornerRadius(10)
+                        }
+                    }
 
                     Button {
                         viewModel.endReview()
@@ -476,5 +572,27 @@ struct ReviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+/// P3-04: 复习战报单项指标卡
+private struct ReviewReportMetric: View {
+    let title: String
+    let value: String
+    let color: Color
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.title3.bold())
+                .foregroundColor(color)
+            Text(title)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(color.opacity(0.1))
+        .cornerRadius(10)
     }
 }

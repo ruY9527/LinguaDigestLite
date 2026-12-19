@@ -1,2 +1,4 @@
 /* Microphone permission for shadowing practice */
 "NSMicrophoneUsageDescription" = "Used for shadowing practice to record your pronunciation.";
+/* Speech recognition permission for shadowing pronunciation scoring */
+"NSSpeechRecognitionUsageDescription" = "Used for on-device speech recognition to score your shadowing pronunciation.";

@@ -19,12 +19,19 @@ extension DatabaseManager {
             categoryIdsJSON = nil
         }
 
+        let contextHistoryJSON: String?
+        if !vocab.contextHistory.isEmpty, let data = try? JSONEncoder().encode(vocab.contextHistory) {
+            contextHistoryJSON = String(data: data, encoding: .utf8)
+        } else {
+            contextHistoryJSON = nil
+        }
+
         try db?.execute("""
             INSERT OR REPLACE INTO vocabulary
             (id, word, definition, phonetic, partOfSpeech, contextSnippet, exampleSentence,
              articleId, categoryId, categoryIds, englishDefinition, groupedDefinitions, masteredLevel,
-             nextReviewDate, addedAt, lastReviewedAt, reviewCount, easeFactor, interval)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             nextReviewDate, addedAt, lastReviewedAt, reviewCount, easeFactor, interval, contextHistoryJson)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, params: [
             vocab.id.uuidString, vocab.word, vocab.definition as Any,
             vocab.phonetic as Any, vocab.partOfSpeech as Any,
@@ -35,7 +42,8 @@ extension DatabaseManager {
             vocab.nextReviewDate?.timeIntervalSince1970 as Any,
             vocab.addedAt.timeIntervalSince1970,
             vocab.lastReviewedAt?.timeIntervalSince1970 as Any,
-            vocab.reviewCount, vocab.easeFactor, vocab.interval
+            vocab.reviewCount, vocab.easeFactor, vocab.interval,
+            contextHistoryJSON as Any
         ])
     }
 
@@ -70,6 +78,8 @@ extension DatabaseManager {
 
     @discardableResult
     func addVocabulary(_ vocabulary: Vocabulary) -> Vocabulary {
+        let resolvedArticleTitle = vocabulary.articleId.flatMap { fetchArticle(by: $0)?.title }
+
         if let existing = searchVocabulary(vocabulary.word) {
             var updated = existing
             if let def = vocabulary.definition, !def.isEmpty { updated.definition = def }
@@ -77,10 +87,14 @@ extension DatabaseManager {
                let pos = vocabulary.partOfSpeech, !pos.isEmpty { updated.partOfSpeech = pos }
             if updated.phonetic == nil || updated.phonetic?.isEmpty == true,
                let ph = vocabulary.phonetic, !ph.isEmpty { updated.phonetic = ph }
-            if updated.contextSnippet == nil || updated.contextSnippet?.isEmpty == true,
-               let ctx = vocabulary.contextSnippet, !ctx.isEmpty { updated.contextSnippet = ctx }
             if updated.exampleSentence == nil,
                let ex = vocabulary.exampleSentence, !ex.isEmpty { updated.exampleSentence = ex }
+            // P3-04: 一词多语境聚合，保留同词在不同外刊中的全部真实语境
+            updated.appendContext(
+                vocabulary.contextSnippet,
+                articleId: vocabulary.articleId,
+                articleTitle: resolvedArticleTitle
+            )
             updated.categoryIds = uniqueCategoryIds(from: updated.categoryIds + vocabulary.categoryIds + (vocabulary.categoryId.map { [$0] } ?? []))
             updated.categoryId = updated.categoryIds.first
             if let grouped = vocabulary.groupedDefinitions, !grouped.isEmpty { updated.groupedDefinitions = grouped }
@@ -92,6 +106,13 @@ extension DatabaseManager {
 
         var vocab = vocabulary
         vocab.word = vocabulary.word.lowercased()
+        if vocab.contextHistory.isEmpty {
+            vocab.appendContext(
+                vocab.contextSnippet,
+                articleId: vocab.articleId,
+                articleTitle: resolvedArticleTitle
+            )
+        }
         try? insertVocabulary(vocab)
         notifyVocabularyDidChange()
         return vocab
@@ -176,6 +197,15 @@ extension DatabaseManager {
             decodedCategoryIds = []
         }
 
+        let decodedContextHistory: [VocabularyContextItem]
+        if let jsonStr = row["contextHistoryJson"] as? String,
+           let data = jsonStr.data(using: .utf8),
+           let items = try? JSONDecoder().decode([VocabularyContextItem].self, from: data) {
+            decodedContextHistory = items
+        } else {
+            decodedContextHistory = []
+        }
+
         return Vocabulary(
             id: id,
             word: word,
@@ -195,7 +225,8 @@ extension DatabaseManager {
             lastReviewedAt: (row["lastReviewedAt"] as? Double).map(Date.init(timeIntervalSince1970:)),
             masteredLevel: Int(row["masteredLevel"] as? Int64 ?? 0),
             groupedDefinitions: groupedDefs,
-            englishDefinition: row["englishDefinition"] as? String
+            englishDefinition: row["englishDefinition"] as? String,
+            contextHistory: decodedContextHistory
         )
     }
 

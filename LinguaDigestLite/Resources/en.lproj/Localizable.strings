@@ -756,3 +756,63 @@
 "shadow.error.title" = "Shadowing Error";
 "shadow.startPractice" = "Shadowing Practice";
 "shadow.action.practice" = "Shadowing Practice";
+
+/* v1.9 M1: Daily goals & i+1 difficulty */
+"article.difficulty.easy" = "Easy";
+"article.difficulty.ideal" = "i+1 Ideal";
+"article.difficulty.challenging" = "Challenging";
+"article.readMinutesFormat" = "%d min";
+"filter.idealForMe" = "i+1 For Me";
+"empty.noIdealArticles" = "No i+1 Articles Yet";
+"empty.noIdealArticlesHint" = "Open an article to analyze its vocabulary difficulty, and matching articles will appear here.";
+"stats.goal.title" = "Today's Goals";
+"stats.goal.streakBadge" = "%d-day streak";
+"stats.goal.edit" = "Edit Daily Goals";
+"stats.goal.editShort" = "Edit";
+"stats.goal.articles" = "Articles Read";
+"stats.goal.reviews" = "Words Reviewed";
+"stats.goal.minutes" = "Reading Minutes";
+"stats.goal.editorFooter" = "Adjust your daily learning targets. Progress updates automatically as you read and review.";
+"stats.unit.minute" = "min";
+
+/* v1.9 M2: Multi-context vocabulary, hard words & review report */
+"vocab.sort.added" = "Recent";
+"vocab.sort.nextReview" = "Next Review";
+"vocab.sort.mastery" = "Mastery";
+"vocab.sort.alpha" = "A–Z";
+"vocab.filter.all" = "All";
+"vocab.filter.unmastered" = "Learning";
+"vocab.filter.hardWords" = "Hard";
+"action.reviewHardWords" = "Hard Words (%d)";
+"vocab.contextCountBadge" = "%d contexts";
+"nav.reviewHardWords" = "Hard Words Drill";
+"review.autoSpeak" = "Auto-Speak Word";
+"review.report.count" = "Reviewed";
+"review.report.accuracy" = "Accuracy";
+"review.report.avgScore" = "Avg Score";
+"review.report.leveledUp" = "Mastery Leveled Up (%d)";
+
+/* v1.9 M3: Bilingual reader & cached AI summary */
+"reader.bilingualMode" = "Bilingual Mode";
+"bilingual.progressFormat" = "Bilingual %d/%d paragraphs";
+"bilingual.translateAll" = "Translate All";
+"bilingual.translateParagraph" = "Translate Paragraph";
+"summary.menuEntry" = "AI Article Guide (Cached)";
+"summary.title" = "AI Article Guide";
+"summary.generating" = "Generating article guide…";
+"summary.regenerate" = "Regenerate";
+"summary.needAIKeyTitle" = "AI API Key Required";
+"summary.needAIKeyHint" = "Configure an AI provider in Settings to generate article guides and bilingual translations.";
+"summary.openAISettings" = "Open AI Settings";
+"summary.section.overview" = "Overview";
+"summary.section.keyPoints" = "Key Takeaways";
+"summary.section.keyWords" = "Key Vocabulary";
+"summary.addWord" = "Add";
+"summary.wordAdded" = "Added";
+
+/* v1.9 M4: On-device speech recognition shadowing scorer */
+"shadow.scoring" = "Scoring pronunciation…";
+"shadow.score.accuracy" = "Accuracy";
+"shadow.score.tapMissedHint" = "Tap any red word to hear its standard pronunciation.";
+"shadow.speechPermissionDenied" = "Speech recognition permission was not granted. You can still play back your recording.";
+"shadow.speechUnavailable" = "On-device speech recognition is unavailable on this device. Recording playback remains available.";

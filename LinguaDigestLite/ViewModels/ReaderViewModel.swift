@@ -56,6 +56,14 @@ class ReaderViewModel: ObservableObject {
     @Published private(set) var highlights: [HighlightToken] = []
     @Published private(set) var difficultyStats: ArticleDifficultyStats?
 
+    // P3-02：段落级双语对照（SQLite 本地缓存）
+    @Published var isBilingualMode: Bool = false
+    @Published private(set) var paragraphs: [String] = []
+    @Published private(set) var paragraphTranslations: [Int: String] = [:]
+    @Published private(set) var translatingParagraphIndices: Set<Int> = []
+    @Published private(set) var isTranslatingAllParagraphs: Bool = false
+    @Published var bilingualErrorMessage: String?
+
     // 单词查询相关
     @Published var showingWordDefinition: Bool = false
     @Published var showingSystemDictionarySheet: Bool = false
@@ -107,6 +115,7 @@ class ReaderViewModel: ObservableObject {
 
         loadContent()
         loadCategories()
+        paragraphTranslations = databaseManager.fetchParagraphTranslations(articleId: article.id)
 
         // 朗读状态统一由 SpeechService.shared 驱动
         speechService.$isSpeaking
@@ -228,6 +237,72 @@ class ReaderViewModel: ObservableObject {
         self.content = newContent
         self.wordCount = newContent.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
         self.composedContent = TextHighlightAnalyzer.composedText(from: newContent)
+        self.paragraphs = Self.splitParagraphs(from: newContent)
+    }
+
+    /// P3-02: 段落切分（与精排正文段落保持一致）
+    private static func splitParagraphs(from text: String) -> [String] {
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        return normalized
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// P3-02: 翻译单段并写入 SQLite 本地缓存
+    @MainActor
+    func translateParagraph(at index: Int) async {
+        guard index >= 0, index < paragraphs.count else { return }
+        guard !translatingParagraphIndices.contains(index) else { return }
+        bilingualErrorMessage = nil
+        translatingParagraphIndices.insert(index)
+        defer { translatingParagraphIndices.remove(index) }
+
+        let text = paragraphs[index]
+        do {
+            let map = try await AIService.shared.translateParagraphs([(index: index, text: text)], articleTitle: article.title)
+            if let translated = map[index], !translated.isEmpty {
+                paragraphTranslations[index] = translated
+                databaseManager.saveParagraphTranslation(
+                    articleId: article.id,
+                    paragraphIndex: index,
+                    sourceHash: String(text.hashValue),
+                    translation: translated
+                )
+            }
+        } catch {
+            bilingualErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// P3-02: 一键翻译所有尚未缓存的段落
+    @MainActor
+    func translateAllRemainingParagraphs() async {
+        guard !isTranslatingAllParagraphs else { return }
+        let pending: [(index: Int, text: String)] = paragraphs.enumerated().compactMap { idx, text in
+            paragraphTranslations[idx] == nil ? (index: idx, text: text) : nil
+        }
+        guard !pending.isEmpty else { return }
+
+        bilingualErrorMessage = nil
+        isTranslatingAllParagraphs = true
+        defer { isTranslatingAllParagraphs = false }
+
+        do {
+            let map = try await AIService.shared.translateParagraphs(pending, articleTitle: article.title)
+            var toSave: [(index: Int, sourceHash: String, translation: String)] = []
+            for item in pending {
+                if let translated = map[item.index], !translated.isEmpty {
+                    paragraphTranslations[item.index] = translated
+                    toSave.append((index: item.index, sourceHash: String(item.text.hashValue), translation: translated))
+                }
+            }
+            databaseManager.saveParagraphTranslations(articleId: article.id, items: toSave)
+        } catch {
+            bilingualErrorMessage = error.localizedDescription
+        }
     }
 
     /// 取消后台加载与高亮分析任务（视图离开时调用）
@@ -265,6 +340,12 @@ class ReaderViewModel: ObservableObject {
                     guard let self, token == self.analysisToken else { return } // 丢弃过期结果
                     self.highlights = result.tokens
                     self.difficultyStats = result.stats
+                    // P3-03: 回写文章字数与生词率缓存，供列表难度徽标与 i+1 筛选使用
+                    let words = self.wordCount
+                    let rate = result.stats.difficultyRate
+                    self.article.wordCount = words
+                    self.article.difficultyRate = rate
+                    self.databaseManager.updateArticleMetrics(id: self.article.id, wordCount: words, difficultyRate: rate)
                 }
             }
         }

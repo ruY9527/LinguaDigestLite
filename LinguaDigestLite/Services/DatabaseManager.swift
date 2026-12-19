@@ -36,6 +36,7 @@ class DatabaseManager {
             db = try SQLiteHelper(path: dbPath)
             try createTables()
             ensureVocabularyCategoryIdsColumn()
+            ensureV19Schema()
             ensureCloudSyncSchema()
             try migrateFromUserDefaults()
             syncBuiltInFeeds()
@@ -241,10 +242,40 @@ class DatabaseManager {
         try db?.execute("""
             CREATE INDEX IF NOT EXISTS idx_review_logs_date ON review_logs(dateKey)
         """)
+
+        // P3-02: 段落级双语对照缓存表
+        try db?.execute("""
+            CREATE TABLE IF NOT EXISTS article_paragraph_translations (
+                articleId TEXT NOT NULL,
+                paragraphIndex INTEGER NOT NULL,
+                sourceHash TEXT NOT NULL,
+                translation TEXT NOT NULL,
+                updatedAt REAL NOT NULL,
+                PRIMARY KEY (articleId, paragraphIndex)
+            )
+        """)
+
+        // P3-02: AI 全文导读缓存表
+        try db?.execute("""
+            CREATE TABLE IF NOT EXISTS article_summaries (
+                articleId TEXT PRIMARY KEY,
+                summaryText TEXT NOT NULL,
+                keyPointsJson TEXT NOT NULL,
+                keyWordsJson TEXT NOT NULL,
+                updatedAt REAL NOT NULL
+            )
+        """)
     }
 
     func ensureVocabularyCategoryIdsColumn() {
         _ = try? db?.execute("ALTER TABLE vocabulary ADD COLUMN categoryIds TEXT")
+    }
+
+    /// v1.9: 幂等补列（文章字数/难度缓存 + 一词多语境历史）
+    func ensureV19Schema() {
+        _ = try? db?.execute("ALTER TABLE articles ADD COLUMN wordCount INTEGER DEFAULT 0")
+        _ = try? db?.execute("ALTER TABLE articles ADD COLUMN difficultyRate REAL DEFAULT -1")
+        _ = try? db?.execute("ALTER TABLE vocabulary ADD COLUMN contextHistoryJson TEXT")
     }
 
     // MARK: - Cloud Sync Schema (P2-02)
@@ -320,6 +351,7 @@ class DatabaseManager {
             db = try SQLiteHelper(path: dbPath)
             try createTables()
             ensureVocabularyCategoryIdsColumn()
+            ensureV19Schema()
             ensureCloudSyncSchema()
             sanitizeLiteralNilValues()
             syncBuiltInFeeds()

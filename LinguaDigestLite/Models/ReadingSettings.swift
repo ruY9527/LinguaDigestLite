@@ -66,7 +66,7 @@ struct ReadingSettings: Codable {
     }
 }
 
-/// 每日复习提醒设置
+    /// 每日复习提醒设置
 struct ReminderSettings: Codable {
     /// 是否启用每日复习提醒
     var dailyReviewEnabled: Bool
@@ -98,6 +98,23 @@ struct ReminderSettings: Codable {
         newSettings.reminderHour = max(0, min(23, hour))
         newSettings.reminderMinute = max(0, min(59, minute))
         return newSettings
+    }
+}
+
+/// P3-03: 每日学习目标设置
+struct DailyGoalSettings: Codable, Equatable {
+    var targetArticles: Int = 2
+    var targetReviewWords: Int = 20
+    var targetListeningMinutes: Int = 10
+
+    init(
+        targetArticles: Int = 2,
+        targetReviewWords: Int = 20,
+        targetListeningMinutes: Int = 10
+    ) {
+        self.targetArticles = max(1, min(20, targetArticles))
+        self.targetReviewWords = max(5, min(200, targetReviewWords))
+        self.targetListeningMinutes = max(5, min(120, targetListeningMinutes))
     }
 }
 
@@ -205,6 +222,10 @@ class UserSettings: ObservableObject {
     private let reminderSettingsKey = "reminderSettings"
     /// P1-01: 上次使用的复习模式（仅存 rawValue，模式选择器进入时读取）
     private let lastReviewModeKey = "lastReviewMode"
+    /// P3-03: 每日学习目标
+    private let dailyGoalsKey = "dailyGoalSettings"
+    /// P3-04: 复习切词自动朗读
+    private let autoSpeakOnReviewCardKey = "autoSpeakOnReviewCard"
 
     @Published var readingSettings: ReadingSettings {
         didSet {
@@ -231,6 +252,20 @@ class UserSettings: ObservableObject {
         }
     }
 
+    /// P3-03: 每日学习目标设置
+    @Published var dailyGoals: DailyGoalSettings {
+        didSet {
+            saveDailyGoals()
+        }
+    }
+
+    /// P3-04: 复习切词自动朗读开关
+    @Published var autoSpeakOnReviewCard: Bool {
+        didSet {
+            defaults.set(autoSpeakOnReviewCard, forKey: autoSpeakOnReviewCardKey)
+        }
+    }
+
     private init() {
         if let data = defaults.data(forKey: readingSettingsKey),
            let settings = try? JSONDecoder().decode(ReadingSettings.self, from: data) {
@@ -245,6 +280,15 @@ class UserSettings: ObservableObject {
         } else {
             self.reminderSettings = ReminderSettings()
         }
+
+        if let data = defaults.data(forKey: dailyGoalsKey),
+           let goals = try? JSONDecoder().decode(DailyGoalSettings.self, from: data) {
+            self.dailyGoals = goals
+        } else {
+            self.dailyGoals = DailyGoalSettings()
+        }
+
+        self.autoSpeakOnReviewCard = defaults.bool(forKey: autoSpeakOnReviewCardKey)
     }
 
     private func saveReadingSettings() {
@@ -257,9 +301,16 @@ class UserSettings: ObservableObject {
         defaults.set(data, forKey: reminderSettingsKey)
     }
 
+    private func saveDailyGoals() {
+        guard let data = try? JSONEncoder().encode(dailyGoals) else { return }
+        defaults.set(data, forKey: dailyGoalsKey)
+    }
+
     func resetToDefaults() {
         readingSettings = ReadingSettings()
         reminderSettings = ReminderSettings()
+        dailyGoals = DailyGoalSettings()
+        autoSpeakOnReviewCard = false
     }
     
     /// 切换每日提醒开关
